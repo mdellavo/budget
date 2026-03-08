@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
+import { useHasTransactions } from "../hooks/useHasTransactions";
 import { listMerchants, updateMerchant } from "../api/client";
 import HelpIcon from "../components/HelpIcon";
 import MerchantLogo from "../components/MerchantLogo";
@@ -235,6 +236,7 @@ function EditModal({
 // Main page
 // ---------------------------------------------------------------------------
 export default function MerchantsPage() {
+  const hasTransactions = useHasTransactions();
   const [filters, setFilters] = useState<FormFilters>(EMPTY_FILTERS);
   const [appliedFilters, setAppliedFilters] = useState<FormFilters>(EMPTY_FILTERS);
   const [sortBy, setSortBy] = useState<SortKey>("name");
@@ -454,7 +456,17 @@ export default function MerchantsPage() {
             ) : allRows.length === 0 ? (
               <tr>
                 <td colSpan={4} className="px-4 py-8 text-center text-sm text-gray-400">
-                  No merchants found.
+                  {!hasTransactions ? (
+                    <>
+                      No transactions yet.{" "}
+                      <Link to="/imports" className="text-indigo-600 hover:underline">
+                        Import a CSV
+                      </Link>{" "}
+                      to get started.
+                    </>
+                  ) : (
+                    "No merchants found."
+                  )}
                 </td>
               </tr>
             ) : (

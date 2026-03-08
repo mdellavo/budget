@@ -1,10 +1,11 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { http, HttpResponse } from "msw";
 import { server } from "../mocks/server";
 import MerchantsPage from "./MerchantsPage";
+import { _resetHasTransactionsCache } from "../hooks/useHasTransactions";
 
 function renderPage() {
   return render(
@@ -31,6 +32,10 @@ const MERCHANT_2 = {
 };
 
 describe("MerchantsPage", () => {
+  beforeEach(() => {
+    _resetHasTransactionsCache();
+  });
+
   it("shows loading indicator while fetching", () => {
     renderPage();
     expect(screen.getByText("Loading…")).toBeInTheDocument();
@@ -48,11 +53,12 @@ describe("MerchantsPage", () => {
     expect(screen.getByText("45")).toBeInTheDocument();
   });
 
-  it("shows empty state when no merchants found", async () => {
-    // Default handler returns { items: [] }
+  it("shows import CTA when no merchants or transactions exist", async () => {
+    // Default handler returns empty merchants and total_count: 0 → hasTransactions = false
     renderPage();
     await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
-    expect(screen.getByText("No merchants found.")).toBeInTheDocument();
+    expect(screen.getByText(/No transactions yet/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Import a CSV" })).toBeInTheDocument();
   });
 
   it("shows error when API fails", async () => {

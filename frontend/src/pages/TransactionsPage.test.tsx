@@ -1,10 +1,11 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { http, HttpResponse } from "msw";
 import { server } from "../mocks/server";
 import TransactionsPage from "./TransactionsPage";
+import { _resetHasTransactionsCache } from "../hooks/useHasTransactions";
 
 function renderPage(initialEntry = "/transactions") {
   return render(
@@ -56,6 +57,10 @@ const TRANSACTIONS_RESPONSE = {
 };
 
 describe("TransactionsPage", () => {
+  beforeEach(() => {
+    _resetHasTransactionsCache();
+  });
+
   it("shows loading indicator while fetching", () => {
     renderPage();
     expect(screen.getByText("Loading…")).toBeInTheDocument();
@@ -82,11 +87,18 @@ describe("TransactionsPage", () => {
     await screen.findByText(/42 transactions/);
   });
 
-  it("shows empty state when no transactions found", async () => {
-    // Default handler returns empty
+  it("shows import CTA when no transactions exist", async () => {
+    // Default handler returns total_count: 0 → hasTransactions = false
     renderPage();
     await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
-    expect(screen.getByText("No transactions found.")).toBeInTheDocument();
+    expect(screen.getByText(/No transactions yet/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Import a CSV" })).toBeInTheDocument();
+  });
+
+  it("shows filter-empty message when filters active but no results", async () => {
+    renderPage("/transactions?merchant=Nonexistent");
+    await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
+    expect(screen.getByText("No transactions match your filters.")).toBeInTheDocument();
   });
 
   it("shows error when API fails", async () => {
@@ -155,7 +167,17 @@ describe("TransactionsPage", () => {
     const user = userEvent.setup();
     let callCount = 0;
     server.use(
-      http.get("/api/transactions", () => {
+      http.get("/api/transactions", ({ request }) => {
+        const url = new URL(request.url);
+        // useHasTransactions calls with limit=1; don't count it toward pagination
+        if (url.searchParams.get("limit") === "1") {
+          return HttpResponse.json({
+            items: [TX_1],
+            has_more: false,
+            next_cursor: null,
+            total_count: 2,
+          });
+        }
         callCount++;
         if (callCount === 1) {
           return HttpResponse.json({
@@ -422,8 +444,10 @@ describe("TransactionsPage", () => {
   });
 
   it("renders cardholder filter input in filter bar", async () => {
+    const user = userEvent.setup();
     renderPage();
     await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /more filters/i }));
     // Card Holder filter is the only "e.g. 1234" placeholder when no modal is open
     expect(screen.getByPlaceholderText("e.g. 1234")).toBeInTheDocument();
   });
@@ -439,6 +463,7 @@ describe("TransactionsPage", () => {
     );
     renderPage();
     await screen.findByText("Coffee shop");
+    await user.click(screen.getByRole("button", { name: /more filters/i }));
     const input = screen.getByPlaceholderText("e.g. 1234");
     await user.type(input, "1234");
     capturedUrl = "";
@@ -492,6 +517,7 @@ describe("TransactionsPage", () => {
     );
     renderPage();
     await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /more filters/i }));
     const input = screen.getByPlaceholderText("e.g. 1234");
     await user.type(input, "45");
     await screen.findByText("ending in 4567");
@@ -518,6 +544,7 @@ describe("TransactionsPage", () => {
     );
     renderPage();
     await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /more filters/i }));
     const input = screen.getByPlaceholderText("e.g. 1234");
     await user.type(input, "45");
     await screen.findByText("ending in 4567");

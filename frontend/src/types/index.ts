@@ -373,6 +373,11 @@ export interface MixedCategoryResponse {
   groups: MixedCategoryMerchant[];
 }
 
+export interface TransactionHistogramResponse {
+  granularity: "day" | "month";
+  buckets: { date: string; count: number }[];
+}
+
 export interface OverviewData {
   transaction_count: number;
   income: string;

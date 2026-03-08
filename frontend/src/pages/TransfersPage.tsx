@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { useHasTransactions } from "../hooks/useHasTransactions";
 
 declare const Plotly: {
   react: (el: HTMLElement, data: unknown[], layout: unknown, config: unknown) => void;
@@ -113,6 +114,7 @@ function UnmatchedRow({ tx }: UnmatchedRowProps) {
 }
 
 export default function TransfersPage() {
+  const hasTransactions = useHasTransactions();
   const [transfers, setTransfers] = useState<TransactionItem[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -373,52 +375,66 @@ export default function TransfersPage() {
 
       {!loading && !error && transfers !== null && (
         <>
-          {matched.length > 0 && (
-            <div className="bg-white rounded-lg shadow p-4 mb-6">
-              <h2 className="text-lg font-semibold text-gray-700 mb-3">Transfer Flows</h2>
-              <div ref={chartRef} style={{ width: "100%", height: 320 }} />
-            </div>
+          {!hasTransactions && matched.length === 0 && unmatched.length === 0 ? (
+            <p className="text-sm text-gray-500">
+              No transactions yet.{" "}
+              <Link to="/imports" className="text-indigo-600 hover:underline">
+                Import a CSV
+              </Link>{" "}
+              to get started.
+            </p>
+          ) : (
+            <>
+              {matched.length > 0 && (
+                <div className="bg-white rounded-lg shadow p-4 mb-6">
+                  <h2 className="text-lg font-semibold text-gray-700 mb-3">Transfer Flows</h2>
+                  <div ref={chartRef} style={{ width: "100%", height: 320 }} />
+                </div>
+              )}
+
+              {/* Matched Pairs */}
+              <section className="mb-8">
+                <h2 className="text-base font-semibold text-gray-700 mb-3">
+                  Matched Pairs
+                  <span className="ml-2 text-sm font-normal text-gray-400">({matched.length})</span>
+                </h2>
+                {matched.length === 0 ? (
+                  <div className="text-sm text-gray-400 py-4">No matched pairs.</div>
+                ) : (
+                  <div className="space-y-3">
+                    {matched.map(({ debit, credit }) => (
+                      <MatchedPair
+                        key={`${debit.id}-${credit.id}`}
+                        debit={debit}
+                        credit={credit}
+                        onUnlink={handleUnlink}
+                        unlinking={unlinking}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* Unmatched Transfers */}
+              <section>
+                <h2 className="text-base font-semibold text-gray-700 mb-3">
+                  Unmatched Transfers
+                  <span className="ml-2 text-sm font-normal text-gray-400">
+                    ({unmatched.length})
+                  </span>
+                </h2>
+                {unmatched.length === 0 ? (
+                  <div className="text-sm text-gray-400 py-4">All transfers are matched.</div>
+                ) : (
+                  <div className="space-y-2">
+                    {unmatched.map((tx) => (
+                      <UnmatchedRow key={tx.id} tx={tx} />
+                    ))}
+                  </div>
+                )}
+              </section>
+            </>
           )}
-
-          {/* Matched Pairs */}
-          <section className="mb-8">
-            <h2 className="text-base font-semibold text-gray-700 mb-3">
-              Matched Pairs
-              <span className="ml-2 text-sm font-normal text-gray-400">({matched.length})</span>
-            </h2>
-            {matched.length === 0 ? (
-              <div className="text-sm text-gray-400 py-4">No matched pairs.</div>
-            ) : (
-              <div className="space-y-3">
-                {matched.map(({ debit, credit }) => (
-                  <MatchedPair
-                    key={`${debit.id}-${credit.id}`}
-                    debit={debit}
-                    credit={credit}
-                    onUnlink={handleUnlink}
-                    unlinking={unlinking}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* Unmatched Transfers */}
-          <section>
-            <h2 className="text-base font-semibold text-gray-700 mb-3">
-              Unmatched Transfers
-              <span className="ml-2 text-sm font-normal text-gray-400">({unmatched.length})</span>
-            </h2>
-            {unmatched.length === 0 ? (
-              <div className="text-sm text-gray-400 py-4">All transfers are matched.</div>
-            ) : (
-              <div className="space-y-2">
-                {unmatched.map((tx) => (
-                  <UnmatchedRow key={tx.id} tx={tx} />
-                ))}
-              </div>
-            )}
-          </section>
         </>
       )}
     </div>

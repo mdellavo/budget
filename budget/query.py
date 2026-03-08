@@ -1533,6 +1533,34 @@ class TransactionQueries:
             select(func.coalesce(func.sum(Transaction.amount), 0)).where(*conditions)
         ) or Decimal(0)
 
+    async def histogram(
+        self,
+        conditions: list,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> dict:
+        if date_from and date_to:
+            days = (date_to - date_from).days
+            fmt = "%Y-%m-%d" if days <= 90 else "%Y-%m"
+            granularity = "day" if days <= 90 else "month"
+        else:
+            fmt = "%Y-%m"
+            granularity = "month"
+
+        result = await self.db.execute(
+            select(
+                func.strftime(fmt, Transaction.date).label("bucket"),
+                func.count(Transaction.id).label("count"),
+            )
+            .where(*conditions)
+            .group_by(func.strftime(fmt, Transaction.date))
+            .order_by(text("bucket"))
+        )
+        return {
+            "granularity": granularity,
+            "buckets": [{"date": r.bucket, "count": r.count} for r in result],
+        }
+
     async def list(
         self,
         conditions: list,

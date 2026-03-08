@@ -1520,6 +1520,51 @@ async def import_csv(
     }
 
 
+@app.get("/transactions/histogram")
+async def get_transaction_histogram(
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    merchant: str | None = Query(None),
+    description: str | None = Query(None),
+    amount_min: Decimal | None = Query(None),
+    amount_max: Decimal | None = Query(None),
+    category: str | None = Query(None),
+    subcategory: str | None = Query(None),
+    account: str | None = Query(None),
+    import_id: int | None = Query(None),
+    is_recurring: bool | None = Query(None),
+    is_refund: bool | None = Query(None),
+    is_international: bool | None = Query(None),
+    payment_channel: str | None = Query(None),
+    uncategorized: bool | None = Query(None),
+    cardholder: str | None = Query(None),
+    tag: str | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    txq = TransactionQueries(db, user_id=current_user.id)
+    conditions = txq.build_conditions(
+        date_from=date_from,
+        date_to=date_to,
+        merchant=merchant,
+        description=description,
+        amount_min=amount_min,
+        amount_max=amount_max,
+        category=category,
+        subcategory=subcategory,
+        account=account,
+        import_id=import_id,
+        is_recurring=is_recurring,
+        is_refund=is_refund,
+        is_international=is_international,
+        payment_channel=payment_channel,
+        uncategorized=uncategorized,
+        cardholder=cardholder,
+        tag=tag,
+    )
+    return await txq.histogram(conditions, date_from=date_from, date_to=date_to)
+
+
 @app.get("/transactions")
 async def list_transactions(
     date_from: date | None = Query(

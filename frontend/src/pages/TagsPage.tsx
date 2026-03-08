@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
+import { useHasTransactions } from "../hooks/useHasTransactions";
 import { listTags } from "../api/client";
 import HelpIcon from "../components/HelpIcon";
 import type { TagFilters } from "../api/client";
@@ -25,6 +26,7 @@ function formatAmount(amount: string): { text: string; positive: boolean } {
 }
 
 export default function TagsPage() {
+  const hasTransactions = useHasTransactions();
   const [nameInput, setNameInput] = useState("");
   const [appliedName, setAppliedName] = useState("");
   const [sortBy, setSortBy] = useState<SortKey>("name");
@@ -175,7 +177,17 @@ export default function TagsPage() {
             ) : rows.length === 0 ? (
               <tr>
                 <td colSpan={3} className="px-4 py-8 text-center text-sm text-gray-400">
-                  No tags found.
+                  {!hasTransactions ? (
+                    <>
+                      No transactions yet.{" "}
+                      <Link to="/imports" className="text-indigo-600 hover:underline">
+                        Import a CSV
+                      </Link>{" "}
+                      to get started.
+                    </>
+                  ) : (
+                    "No tags found."
+                  )}
                 </td>
               </tr>
             ) : (

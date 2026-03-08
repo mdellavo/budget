@@ -234,10 +234,12 @@ export default function HelpPage() {
             <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Filtering</h3>
             <ul className="list-disc list-inside space-y-1">
               <li>
-                <strong>Filter bar</strong> — filter by date range, merchant, description, min/max
-                amount, category, subcategory, account, import source, recurring flag, uncategorized
-                flag, and cardholder. Autocomplete is available for merchant, category, subcategory,
-                account, and cardholder fields.
+                <strong>Filter bar</strong> — the primary row shows date range, merchant,
+                description, category, subcategory, and account. Click <strong>More filters</strong>{" "}
+                to reveal advanced filters: amount min/max, cardholder, tag, recurring, refund,
+                international, payment channel, and uncategorized. A badge shows how many advanced
+                filters are active when the panel is collapsed. Autocomplete is available for
+                merchant, category, subcategory, account, cardholder, and tag fields.
               </li>
               <li>
                 <strong>Natural-language search</strong> — type a plain-English query (e.g. "coffee
@@ -284,6 +286,12 @@ export default function HelpPage() {
                 token in your environment).
               </li>
               <li>Transactions are paginated; click "Load more" to fetch the next page.</li>
+              <li>
+                <strong>Empty state</strong> — when no data has been imported yet, all pages show a{" "}
+                <em>No transactions yet. Import a CSV to get started.</em> prompt with a link to the
+                Imports page. When there is data but no results match the current filters, the
+                message changes to <em>No transactions match your filters.</em>
+              </li>
             </ul>
           </div>
         </section>

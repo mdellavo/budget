@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { useHasTransactions } from "../hooks/useHasTransactions";
 import HelpIcon from "../components/HelpIcon";
 import MerchantLogo from "../components/MerchantLogo";
 import {
   listTransactions,
+  getTransactionHistogram,
   listMerchants,
   listCategories,
   listCardHolders,
@@ -14,7 +16,17 @@ import {
   fetchTags,
 } from "../api/client";
 import type { TransactionFilters, TransactionUpdateBody } from "../api/client";
-import type { CardHolderItem, CategoryItem, TransactionItem } from "../types";
+import type {
+  CardHolderItem,
+  CategoryItem,
+  TransactionHistogramResponse,
+  TransactionItem,
+} from "../types";
+import type { Data, Layout, Config } from "plotly.js";
+
+declare const Plotly: {
+  react: (el: HTMLElement, data: Data[], layout: Partial<Layout>, config?: Partial<Config>) => void;
+};
 import ComboBox from "../components/ComboBox";
 
 type SortKey = "date" | "amount" | "description" | "merchant" | "category" | "account";
@@ -60,6 +72,18 @@ const EMPTY_FILTERS = {
 };
 
 type FormFilters = typeof EMPTY_FILTERS;
+
+const ADVANCED_KEYS = [
+  "amount_min",
+  "amount_max",
+  "cardholder",
+  "tag",
+  "is_recurring",
+  "is_refund",
+  "is_international",
+  "payment_channel",
+  "uncategorized",
+] as const;
 
 function filtersFromParams(p: URLSearchParams): FormFilters {
   return {
@@ -971,6 +995,8 @@ export default function TransactionsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const appliedFilters = filtersFromParams(searchParams);
+  const hasActiveFilters = Object.values(appliedFilters).some((v) => v !== "");
+  const hasTransactions = useHasTransactions();
   const sortBy = (searchParams.get("sort_by") ?? "date") as SortKey;
   const sortDir = (searchParams.get("sort_dir") ?? "desc") as "asc" | "desc";
 
@@ -980,6 +1006,15 @@ export default function TransactionsPage() {
   useEffect(() => {
     setFilters(filtersFromParams(searchParams));
   }, [searchParams]);
+
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
+  const advancedActiveCount = ADVANCED_KEYS.filter((k) => appliedFilters[k] !== "").length;
+
+  // Auto-open advanced panel if advanced filters are active in the URL
+  useEffect(() => {
+    if (advancedActiveCount > 0) setShowAdvanced(true);
+  }, [advancedActiveCount]);
 
   const [nlQuery, setNlQuery] = useState("");
   const [nlLoading, setNlLoading] = useState(false);
@@ -1044,6 +1079,9 @@ export default function TransactionsPage() {
   const [accountFilterSuggestions, setAccountFilterSuggestions] = useState<string[]>([]);
   const [allTagSuggestions, setAllTagSuggestions] = useState<string[]>([]);
 
+  const [histData, setHistData] = useState<TransactionHistogramResponse | null>(null);
+  const histChartRef = useRef<HTMLDivElement>(null);
+
   const categoryFilterSuggestions = (() => {
     const q = filters.category.trim().toLowerCase();
     if (!q) return [];
@@ -1098,6 +1136,33 @@ export default function TransactionsPage() {
   useEffect(() => {
     fetchFirstPage(appliedFilters, sortBy, sortDir);
   }, [searchParams, fetchFirstPage]);
+
+  useEffect(() => {
+    getTransactionHistogram(toApiFilters(filtersFromParams(searchParams)))
+      .then(setHistData)
+      .catch(() => {});
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!histData || !histChartRef.current || histData.buckets.length === 0) return;
+    Plotly.react(
+      histChartRef.current,
+      [
+        {
+          type: "bar",
+          x: histData.buckets.map((b) => b.date),
+          y: histData.buckets.map((b) => b.count),
+          marker: { color: "#6366f1" },
+        } as Data,
+      ],
+      {
+        margin: { t: 5, r: 10, b: 45, l: 40 },
+        xaxis: { tickangle: -45 },
+        yaxis: { title: "Count", tickformat: "d" },
+      } as Partial<Layout>,
+      { responsive: true, displayModeBar: false } as Partial<Config>
+    );
+  }, [histData]);
 
   useEffect(() => {
     listCardHolders({ limit: 100 })
@@ -1418,6 +1483,7 @@ export default function TransactionsPage() {
         onSubmit={handleApply}
         className="mb-6 bg-white border border-gray-200 rounded-md shadow-sm p-4 space-y-3"
       >
+        {/* Primary filters — always visible */}
         <div className="flex gap-3 flex-wrap">
           <div className="flex flex-col gap-1">
             <label className="text-xs text-gray-500 font-medium">Date from</label>
@@ -1487,130 +1553,148 @@ export default function TransactionsPage() {
               className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-gray-500 font-medium">Card Holder</label>
-            <ComboBox
-              value={filters.cardholder}
-              onChange={(v) => setField("cardholder", v)}
-              suggestions={cardholderSuggestions}
-              displayValue={(s) => (/^\d+$/.test(s) ? `ending in ${s}` : s)}
-              placeholder="e.g. 1234"
-              className="border border-gray-300 rounded px-2 py-1.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-gray-500 font-medium">Tag</label>
-            <ComboBox
-              value={filters.tag}
-              onChange={(v) => setField("tag", v)}
-              suggestions={allTagSuggestions}
-              placeholder="e.g. rent"
-              className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-gray-500 font-medium">Recurring</label>
-            <select
-              value={filters.is_recurring}
-              onChange={(e) => setField("is_recurring", e.target.value)}
-              className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="">All</option>
-              <option value="true">Recurring only</option>
-              <option value="false">Non-recurring only</option>
-            </select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-gray-500 font-medium">Refund</label>
-            <select
-              value={filters.is_refund}
-              onChange={(e) => setField("is_refund", e.target.value)}
-              className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="">All</option>
-              <option value="true">Refunds only</option>
-              <option value="false">Exclude refunds</option>
-            </select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-gray-500 font-medium">International</label>
-            <select
-              value={filters.is_international}
-              onChange={(e) => setField("is_international", e.target.value)}
-              className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="">All</option>
-              <option value="true">International only</option>
-              <option value="false">Domestic only</option>
-            </select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-gray-500 font-medium">Channel</label>
-            <select
-              value={filters.payment_channel}
-              onChange={(e) => setField("payment_channel", e.target.value)}
-              className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="">All</option>
-              <option value="purchase">Purchase</option>
-              <option value="refund">Refund</option>
-              <option value="fee">Fee</option>
-              <option value="interest">Interest</option>
-              <option value="p2p">P2P</option>
-              <option value="atm">ATM</option>
-              <option value="transfer">Transfer</option>
-              <option value="payroll">Payroll</option>
-            </select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-gray-500 font-medium">Category</label>
-            <select
-              value={filters.uncategorized}
-              onChange={(e) => setField("uncategorized", e.target.value)}
-              className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="">All</option>
-              <option value="true">Uncategorized only</option>
-            </select>
-          </div>
         </div>
-        <div className="flex gap-3 flex-wrap items-end">
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-gray-500 font-medium">Amount min</label>
-            <input
-              type="text"
-              value={filters.amount_min}
-              onChange={(e) => setField("amount_min", e.target.value)}
-              placeholder="e.g. -50"
-              className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
+
+        {/* Advanced filters — collapsible */}
+        {showAdvanced && (
+          <div className="flex gap-3 flex-wrap border-t border-gray-100 pt-3">
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-gray-500 font-medium">Amount min</label>
+              <input
+                type="text"
+                value={filters.amount_min}
+                onChange={(e) => setField("amount_min", e.target.value)}
+                placeholder="e.g. -50"
+                className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-gray-500 font-medium">Amount max</label>
+              <input
+                type="text"
+                value={filters.amount_max}
+                onChange={(e) => setField("amount_max", e.target.value)}
+                placeholder="e.g. 0"
+                className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-gray-500 font-medium">Card Holder</label>
+              <ComboBox
+                value={filters.cardholder}
+                onChange={(v) => setField("cardholder", v)}
+                suggestions={cardholderSuggestions}
+                displayValue={(s) => (/^\d+$/.test(s) ? `ending in ${s}` : s)}
+                placeholder="e.g. 1234"
+                className="border border-gray-300 rounded px-2 py-1.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-gray-500 font-medium">Tag</label>
+              <ComboBox
+                value={filters.tag}
+                onChange={(v) => setField("tag", v)}
+                suggestions={allTagSuggestions}
+                placeholder="e.g. rent"
+                className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-gray-500 font-medium">Recurring</label>
+              <select
+                value={filters.is_recurring}
+                onChange={(e) => setField("is_recurring", e.target.value)}
+                className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="">All</option>
+                <option value="true">Recurring only</option>
+                <option value="false">Non-recurring only</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-gray-500 font-medium">Refund</label>
+              <select
+                value={filters.is_refund}
+                onChange={(e) => setField("is_refund", e.target.value)}
+                className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="">All</option>
+                <option value="true">Refunds only</option>
+                <option value="false">Exclude refunds</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-gray-500 font-medium">International</label>
+              <select
+                value={filters.is_international}
+                onChange={(e) => setField("is_international", e.target.value)}
+                className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="">All</option>
+                <option value="true">International only</option>
+                <option value="false">Domestic only</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-gray-500 font-medium">Channel</label>
+              <select
+                value={filters.payment_channel}
+                onChange={(e) => setField("payment_channel", e.target.value)}
+                className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="">All</option>
+                <option value="purchase">Purchase</option>
+                <option value="refund">Refund</option>
+                <option value="fee">Fee</option>
+                <option value="interest">Interest</option>
+                <option value="p2p">P2P</option>
+                <option value="atm">ATM</option>
+                <option value="transfer">Transfer</option>
+                <option value="payroll">Payroll</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-gray-500 font-medium">Uncategorized</label>
+              <select
+                value={filters.uncategorized}
+                onChange={(e) => setField("uncategorized", e.target.value)}
+                className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="">All</option>
+                <option value="true">Uncategorized only</option>
+              </select>
+            </div>
           </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-xs text-gray-500 font-medium">Amount max</label>
-            <input
-              type="text"
-              value={filters.amount_max}
-              onChange={(e) => setField("amount_max", e.target.value)}
-              placeholder="e.g. 0"
-              className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
+        )}
+
+        {/* Actions row: toggle on left, Apply/Clear on right */}
+        <div className="flex gap-3 flex-wrap items-center">
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="text-sm text-indigo-600 hover:text-indigo-800 font-medium flex items-center gap-1"
+          >
+            {showAdvanced ? "Fewer filters \u25b2" : "More filters \u25bc"}
+            {!showAdvanced && advancedActiveCount > 0 && (
+              <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold">
+                {advancedActiveCount}
+              </span>
+            )}
+          </button>
           <div className="flex-1" />
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              className="px-4 py-1.5 bg-indigo-600 text-white text-sm font-medium rounded hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              Apply
-            </button>
-            <button
-              type="button"
-              onClick={handleClear}
-              className="px-4 py-1.5 bg-white border border-gray-300 text-gray-700 text-sm font-medium rounded hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-400"
-            >
-              Clear
-            </button>
-          </div>
+          <button
+            type="submit"
+            className="px-4 py-1.5 bg-indigo-600 text-white text-sm font-medium rounded hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            Apply
+          </button>
+          <button
+            type="button"
+            onClick={handleClear}
+            className="px-4 py-1.5 bg-white border border-gray-300 text-gray-700 text-sm font-medium rounded hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-400"
+          >
+            Clear
+          </button>
         </div>
       </form>
 
@@ -1632,6 +1716,13 @@ export default function TransactionsPage() {
           reEnriching={bulkReEnriching}
           reEnrichError={bulkReEnrichError}
         />
+      )}
+
+      {/* Histogram */}
+      {histData && histData.buckets.length > 0 && (
+        <div className="mb-4 bg-white rounded-md border border-gray-200 shadow-sm">
+          <div ref={histChartRef} style={{ width: "100%", height: 160 }} />
+        </div>
       )}
 
       {/* Table */}
@@ -1701,7 +1792,19 @@ export default function TransactionsPage() {
             ) : allRows.length === 0 ? (
               <tr>
                 <td colSpan={8} className="px-4 py-8 text-center text-sm text-gray-400">
-                  No transactions found.
+                  {hasActiveFilters ? (
+                    "No transactions match your filters."
+                  ) : !hasTransactions ? (
+                    <>
+                      No transactions yet.{" "}
+                      <Link to="/imports" className="text-indigo-600 hover:underline">
+                        Import a CSV
+                      </Link>{" "}
+                      to get started.
+                    </>
+                  ) : (
+                    "No transactions found."
+                  )}
                 </td>
               </tr>
             ) : (

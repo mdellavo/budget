@@ -21,6 +21,7 @@ import type {
   RecurringData,
   ReportSummary,
   TagItem,
+  TransactionHistogramResponse,
   TransactionItem,
   TransactionsResponse,
   WizardResponse,
@@ -141,6 +142,21 @@ export async function listTransactions(
   const qs = params.toString();
   return handleResponse<TransactionsResponse>(
     await fetch(`${BASE}/transactions${qs ? `?${qs}` : ""}`, { headers: authHeaders() })
+  );
+}
+
+export async function getTransactionHistogram(
+  filters: TransactionFilters = {}
+): Promise<TransactionHistogramResponse> {
+  const params = new URLSearchParams();
+  for (const [key, val] of Object.entries(filters)) {
+    if (val !== undefined && val !== "") params.set(key, String(val));
+  }
+  const qs = params.toString();
+  return handleResponse<TransactionHistogramResponse>(
+    await fetch(`${BASE}/transactions/histogram${qs ? `?${qs}` : ""}`, {
+      headers: authHeaders(),
+    })
   );
 }
 
