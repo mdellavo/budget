@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { getRecurring, getRecurringSummary } from "../api/client";
+import { useHasTransactions } from "../hooks/useHasTransactions";
 import HelpIcon from "../components/HelpIcon";
 import AiSummaryCard from "../components/AiSummaryCard";
 import MerchantLogo from "../components/MerchantLogo";
@@ -63,6 +64,7 @@ function compareValues(a: RecurringItem, b: RecurringItem, key: SortKey): number
 }
 
 export default function RecurringPage() {
+  const hasTransactions = useHasTransactions();
   const [searchParams, setSearchParams] = useSearchParams();
   const defaults = defaultDateRange();
   const activeFrom = searchParams.get("date_from") ?? defaults.date_from;
@@ -81,30 +83,33 @@ export default function RecurringPage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setDateFrom(activeFrom);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     setDateTo(activeTo);
   }, [activeFrom, activeTo]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     setError(null);
+
+    setAiSummary(null);
+
+    setSummaryLoading(false);
     getRecurring({ date_from: activeFrom, date_to: activeTo })
-      .then((data) => setItems(data.items.filter((item) => item.category !== "Income")))
+      .then((data) => {
+        const filtered = data.items.filter((item) => item.category !== "Income");
+        setItems(filtered);
+        if (filtered.length > 0) {
+          setSummaryLoading(true);
+          getRecurringSummary({ date_from: activeFrom, date_to: activeTo })
+            .then(setAiSummary)
+            .catch(() => {})
+            .finally(() => setSummaryLoading(false));
+        }
+      })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [activeFrom, activeTo]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setAiSummary(null);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSummaryLoading(true);
-    getRecurringSummary({ date_from: activeFrom, date_to: activeTo })
-      .then(setAiSummary)
-      .catch(() => {})
-      .finally(() => setSummaryLoading(false));
   }, [activeFrom, activeTo]);
 
   const handleRegenerateSummary = useCallback(() => {
@@ -317,7 +322,19 @@ export default function RecurringPage() {
       )}
 
       {sorted && sorted.length === 0 && (
-        <div className="text-gray-500">No recurring charges detected.</div>
+        <div className="text-gray-500">
+          {!hasTransactions ? (
+            <>
+              No transactions yet.{" "}
+              <Link to="/imports" className="text-indigo-600 hover:underline">
+                Import a CSV
+              </Link>{" "}
+              to get started.
+            </>
+          ) : (
+            "No recurring charges detected."
+          )}
+        </div>
       )}
 
       {sorted && sorted.length > 0 && (

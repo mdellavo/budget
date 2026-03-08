@@ -1,10 +1,11 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { http, HttpResponse } from "msw";
 import { server } from "../mocks/server";
 import RecurringPage from "./RecurringPage";
+import { _resetHasTransactionsCache } from "../hooks/useHasTransactions";
 
 function renderPage() {
   return render(
@@ -38,6 +39,10 @@ const RECURRING_ITEM = {
 };
 
 describe("RecurringPage", () => {
+  beforeEach(() => {
+    _resetHasTransactionsCache();
+  });
+
   it("shows loading indicator while fetching", () => {
     renderPage();
     expect(screen.getByText("Loading…")).toBeInTheDocument();
@@ -67,7 +72,11 @@ describe("RecurringPage", () => {
   });
 
   it("shows empty state when no recurring transactions", async () => {
-    // Default handler returns { items: [] }
+    server.use(
+      http.get("/api/transactions", () =>
+        HttpResponse.json({ items: [], has_more: false, next_cursor: null, total_count: 1 })
+      )
+    );
     renderPage();
     expect(await screen.findByText("No recurring charges detected.")).toBeInTheDocument();
   });
@@ -105,6 +114,7 @@ describe("RecurringPage", () => {
 
   it("shows AI summary card when summary API returns data", async () => {
     server.use(
+      http.get("/api/recurring", () => HttpResponse.json({ items: [RECURRING_ITEM] })),
       http.get("/api/recurring/summary", () =>
         HttpResponse.json({
           narrative: "You spend $200/month on subscriptions.",
@@ -119,7 +129,12 @@ describe("RecurringPage", () => {
   });
 
   it("does not show AI summary card when summary API returns an error", async () => {
-    // Default handler already returns 502.
+    server.use(
+      http.get("/api/transactions", () =>
+        HttpResponse.json({ items: [], has_more: false, next_cursor: null, total_count: 1 })
+      )
+    );
+    // Default handler already returns 502 for summary.
     renderPage();
     await screen.findByText("No recurring charges detected.");
     expect(screen.queryByText("AI Summary")).not.toBeInTheDocument();

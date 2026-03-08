@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
+import { useHasTransactions } from "../hooks/useHasTransactions";
 import HelpIcon from "../components/HelpIcon";
 import AiSummaryCard from "../components/AiSummaryCard";
 import {
@@ -309,6 +310,7 @@ function CategoryCard({
 // ── CategoriesPage ─────────────────────────────────────────────────────────────
 
 export default function CategoriesPage() {
+  const hasTransactions = useHasTransactions();
   const [activePreset, setActivePreset] = useState<Preset | null>(DEFAULT_PRESET);
   const [filters, setFilters] = useState<FormFilters>(() => ({
     ...EMPTY_FILTERS,
@@ -348,6 +350,11 @@ export default function CategoriesPage() {
   }, [appliedFilters, fetchRows]);
 
   useEffect(() => {
+    if (rows.length === 0) {
+      setSummary(null);
+      setSummaryLoading(false);
+      return;
+    }
     setSummary(null);
     setSummaryLoading(true);
     const params = {
@@ -358,7 +365,7 @@ export default function CategoriesPage() {
       .then(setSummary)
       .catch(() => {})
       .finally(() => setSummaryLoading(false));
-  }, [appliedFilters.date_from, appliedFilters.date_to]);
+  }, [rows, appliedFilters.date_from, appliedFilters.date_to]);
 
   const handleRegenerateSummary = useCallback(() => {
     setSummary(null);
@@ -618,7 +625,19 @@ export default function CategoriesPage() {
           Loading…
         </div>
       ) : groups.length === 0 ? (
-        <div className="py-12 text-center text-sm text-gray-400">No categories found.</div>
+        <div className="py-12 text-center text-sm text-gray-400">
+          {!hasTransactions ? (
+            <>
+              No transactions yet.{" "}
+              <Link to="/imports" className="text-indigo-600 hover:underline">
+                Import a CSV
+              </Link>{" "}
+              to get started.
+            </>
+          ) : (
+            "No categories found."
+          )}
+        </div>
       ) : (
         <div className="flex flex-col gap-6">
           {groups.map((group) => (

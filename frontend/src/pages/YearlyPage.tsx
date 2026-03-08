@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { useHasTransactions } from "../hooks/useHasTransactions";
 import AiSummaryCard from "../components/AiSummaryCard";
 import HelpIcon from "../components/HelpIcon";
 import SpendingChart from "../components/SpendingChart";
@@ -30,6 +31,7 @@ function yearParams(year: string, extra?: Record<string, string>): string {
 }
 
 export default function YearlyPage() {
+  const hasTransactions = useHasTransactions();
   const [years, setYears] = useState<string[]>([]);
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedYear = searchParams.get("year");
@@ -64,15 +66,19 @@ export default function YearlyPage() {
   }, [selectedYear]);
 
   useEffect(() => {
-    if (!selectedYear) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!report || report.summary.transaction_count === 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSummary(null);
+      setSummaryLoading(false);
+      return;
+    }
     setSummary(null);
     setSummaryLoading(true);
-    getYearlyReportSummary(selectedYear)
+    getYearlyReportSummary(report.year)
       .then(setSummary)
       .catch(() => {})
       .finally(() => setSummaryLoading(false));
-  }, [selectedYear]);
+  }, [report]);
 
   const handleRegenerate = useCallback(() => {
     if (!selectedYear) return;
@@ -239,7 +245,19 @@ export default function YearlyPage() {
             {/* Category breakdown */}
             <div>
               {report.category_breakdown.length === 0 ? (
-                <p className="text-sm text-gray-500">No categorized spending this year.</p>
+                <p className="text-sm text-gray-500">
+                  {!hasTransactions ? (
+                    <>
+                      No transactions yet.{" "}
+                      <Link to="/imports" className="text-indigo-600 hover:underline">
+                        Import a CSV
+                      </Link>{" "}
+                      to get started.
+                    </>
+                  ) : (
+                    "No categorized spending this year."
+                  )}
+                </p>
               ) : (
                 <div className="rounded-lg border border-gray-200 overflow-hidden">
                   <table className="w-full text-sm">

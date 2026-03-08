@@ -5,10 +5,12 @@ import { MemoryRouter } from "react-router-dom";
 import { http, HttpResponse } from "msw";
 import { server } from "../mocks/server";
 import CategoriesPage from "./CategoriesPage";
+import { _resetHasTransactionsCache } from "../hooks/useHasTransactions";
 
 // Plotly is a CDN global; mock to prevent errors in useEffect.
 beforeEach(() => {
   (globalThis as unknown as Record<string, unknown>).Plotly = { react: vi.fn() };
+  _resetHasTransactionsCache();
 });
 
 function renderPage() {
@@ -73,10 +75,12 @@ describe("CategoriesPage", () => {
     expect(lastCard.textContent).toContain("Uncategorized");
   });
 
-  it("shows empty state when no categories found", async () => {
-    // Default handler returns { items: [] }
+  it("shows import CTA when no categories or transactions exist", async () => {
+    // Default handler returns empty categories and total_count: 0 → hasTransactions = false
     renderPage();
-    await screen.findByText("No categories found.");
+    await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
+    expect(screen.getByText(/No transactions yet/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Import a CSV" })).toBeInTheDocument();
   });
 
   it("shows error when API fails", async () => {
@@ -208,6 +212,7 @@ describe("CategoriesPage", () => {
 
   it("shows AI summary card when summary API returns data", async () => {
     server.use(
+      http.get("/api/categories", () => HttpResponse.json({ items: CATEGORY_ROWS })),
       http.get("/api/categories/summary", () =>
         HttpResponse.json({
           narrative: "Food dominates your spending.",

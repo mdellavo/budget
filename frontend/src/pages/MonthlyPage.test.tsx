@@ -5,10 +5,12 @@ import { MemoryRouter } from "react-router-dom";
 import { http, HttpResponse } from "msw";
 import { server } from "../mocks/server";
 import MonthlyPage from "./MonthlyPage";
+import { _resetHasTransactionsCache } from "../hooks/useHasTransactions";
 
 // Plotly is a CDN global; mock to prevent errors in useEffect.
 beforeEach(() => {
   (globalThis as unknown as Record<string, unknown>).Plotly = { react: vi.fn() };
+  _resetHasTransactionsCache();
 });
 
 function renderPage(initialEntry = "/monthly") {
@@ -150,7 +152,10 @@ describe("MonthlyPage", () => {
     };
     server.use(
       http.get("/api/monthly", () => HttpResponse.json(MONTHS_RESPONSE)),
-      http.get("/api/monthly/:month", () => HttpResponse.json(emptyBreakdown))
+      http.get("/api/monthly/:month", () => HttpResponse.json(emptyBreakdown)),
+      http.get("/api/transactions", () =>
+        HttpResponse.json({ items: [], has_more: false, next_cursor: null, total_count: 1 })
+      )
     );
     renderPage("/monthly?month=2026-02");
     await screen.findByText(/No categorized spending this month/i);
@@ -221,8 +226,8 @@ describe("MonthlyPage", () => {
       )
     );
     renderPage("/monthly?month=2026-02");
-    await screen.findByText("AI Summary");
-    expect(screen.getByText("Key Insights")).toBeInTheDocument();
+    await screen.findByText("Key Insights");
+    expect(screen.getByText("AI Summary")).toBeInTheDocument();
     expect(document.body.textContent).toContain("Food spending was highest.");
     expect(document.body.textContent).toContain("Reduce dining out.");
   });

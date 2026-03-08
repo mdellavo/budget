@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { getOverview, getOverviewSummary, listMonths } from "../api/client";
+import { useHasTransactions } from "../hooks/useHasTransactions";
 import AiSummaryCard from "../components/AiSummaryCard";
 import HelpIcon from "../components/HelpIcon";
 import type { OverviewData, ReportSummary, SankeyNode } from "../types";
@@ -45,6 +46,7 @@ function budgetLink(w: { scope: "category" | "subcategory"; name: string }): str
 type Preset = "all" | "mtd" | "ytd" | null;
 
 export default function OverviewPage() {
+  const hasTransactions = useHasTransactions();
   const [searchParams, setSearchParams] = useSearchParams();
   const [data, setData] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -84,20 +86,23 @@ export default function OverviewPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     setError(null);
+    setSummary(null);
+    setSummaryLoading(false);
     const date_from = fromMonth ? monthToDateFrom(fromMonth) : undefined;
     const date_to = toMonth ? monthToDateTo(toMonth) : undefined;
     getOverview({ date_from, date_to })
-      .then(setData)
+      .then((d) => {
+        setData(d);
+        if (d.transaction_count > 0) {
+          setSummaryLoading(true);
+          getOverviewSummary({ date_from, date_to })
+            .then(setSummary)
+            .catch(() => {})
+            .finally(() => setSummaryLoading(false));
+        }
+      })
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
-
-    // Fetch AI summary in parallel with overview data
-    setSummary(null);
-    setSummaryLoading(true);
-    getOverviewSummary({ date_from, date_to })
-      .then(setSummary)
-      .catch(() => {})
-      .finally(() => setSummaryLoading(false));
   }, [fromMonth, toMonth]);
 
   const dateFrom = fromMonth ? monthToDateFrom(fromMonth) : undefined;
@@ -216,6 +221,16 @@ export default function OverviewPage() {
 
       {data && (
         <>
+          {data.transaction_count === 0 && !hasTransactions && (
+            <p className="mb-6 text-sm text-gray-500">
+              No transactions yet.{" "}
+              <Link to="/imports" className="text-indigo-600 hover:underline">
+                Import a CSV
+              </Link>{" "}
+              to get started.
+            </p>
+          )}
+
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
             <StatCard
               label="Total Transactions"

@@ -5,9 +5,11 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { http, HttpResponse } from "msw";
 import { server } from "../mocks/server";
 import TrendPage from "./TrendPage";
+import { _resetHasTransactionsCache } from "../hooks/useHasTransactions";
 
 beforeEach(() => {
   (globalThis as unknown as Record<string, unknown>).Plotly = { react: vi.fn() };
+  _resetHasTransactionsCache();
 });
 
 function renderPage() {
@@ -52,7 +54,11 @@ describe("TrendPage", () => {
   });
 
   it("shows empty state when API returns no items", async () => {
-    // Default handler returns { items: [] }
+    server.use(
+      http.get("/api/transactions", () =>
+        HttpResponse.json({ items: [], has_more: false, next_cursor: null, total_count: 1 })
+      )
+    );
     renderPage();
     await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
     expect(screen.getByText("No expense data for the selected period.")).toBeInTheDocument();
@@ -147,6 +153,7 @@ describe("TrendPage", () => {
 
   it("shows AI summary card when summary API returns data", async () => {
     server.use(
+      http.get("/api/category-trends", () => HttpResponse.json({ items: SAMPLE_ITEMS })),
       http.get("/api/category-trends/summary", () =>
         HttpResponse.json({
           narrative: "Spending trends show Food dominates.",

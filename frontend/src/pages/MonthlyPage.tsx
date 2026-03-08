@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { useHasTransactions } from "../hooks/useHasTransactions";
 import AiSummaryCard from "../components/AiSummaryCard";
 import HelpIcon from "../components/HelpIcon";
 import SpendingChart from "../components/SpendingChart";
@@ -38,6 +39,7 @@ function monthParams(ym: string, extra?: Record<string, string>): string {
 }
 
 export default function MonthlyPage() {
+  const hasTransactions = useHasTransactions();
   const [months, setMonths] = useState<string[]>([]);
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedMonth = searchParams.get("month");
@@ -72,15 +74,19 @@ export default function MonthlyPage() {
   }, [selectedMonth]);
 
   useEffect(() => {
-    if (!selectedMonth) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!report || report.summary.transaction_count === 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSummary(null);
+      setSummaryLoading(false);
+      return;
+    }
     setSummary(null);
     setSummaryLoading(true);
-    getMonthlyReportSummary(selectedMonth)
+    getMonthlyReportSummary(report.month)
       .then(setSummary)
       .catch(() => {})
       .finally(() => setSummaryLoading(false));
-  }, [selectedMonth]);
+  }, [report]);
 
   const handleRegenerate = useCallback(() => {
     if (!selectedMonth) return;
@@ -275,7 +281,19 @@ export default function MonthlyPage() {
             {/* Category breakdown */}
             <div>
               {report.category_breakdown.length === 0 ? (
-                <p className="text-sm text-gray-500">No categorized spending this month.</p>
+                <p className="text-sm text-gray-500">
+                  {!hasTransactions ? (
+                    <>
+                      No transactions yet.{" "}
+                      <Link to="/imports" className="text-indigo-600 hover:underline">
+                        Import a CSV
+                      </Link>{" "}
+                      to get started.
+                    </>
+                  ) : (
+                    "No categorized spending this month."
+                  )}
+                </p>
               ) : (
                 <div className="rounded-lg border border-gray-200 overflow-hidden">
                   <table className="w-full text-sm">

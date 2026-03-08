@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { useHasTransactions } from "../hooks/useHasTransactions";
 import HelpIcon from "../components/HelpIcon";
 import AiSummaryCard from "../components/AiSummaryCard";
 import { getCategoryTrends, getTrendSummary } from "../api/client";
@@ -37,6 +38,7 @@ function defaultDateRange(): { date_from: string; date_to: string } {
 }
 
 export default function TrendPage() {
+  const hasTransactions = useHasTransactions();
   const [searchParams, setSearchParams] = useSearchParams();
   const defaults = defaultDateRange();
 
@@ -55,30 +57,32 @@ export default function TrendPage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setDateFrom(activeFrom);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     setDateTo(activeTo);
   }, [activeFrom, activeTo]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+
     setError(null);
+
+    setAiSummary(null);
+
+    setSummaryLoading(false);
     getCategoryTrends({ date_from: activeFrom, date_to: activeTo })
-      .then((data) => setItems(data.items))
+      .then((data) => {
+        setItems(data.items);
+        if (data.items.length > 0) {
+          setSummaryLoading(true);
+          getTrendSummary({ date_from: activeFrom, date_to: activeTo })
+            .then(setAiSummary)
+            .catch(() => {})
+            .finally(() => setSummaryLoading(false));
+        }
+      })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [activeFrom, activeTo]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setAiSummary(null);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSummaryLoading(true);
-    getTrendSummary({ date_from: activeFrom, date_to: activeTo })
-      .then(setAiSummary)
-      .catch(() => {})
-      .finally(() => setSummaryLoading(false));
   }, [activeFrom, activeTo]);
 
   const handleRegenerateSummary = useCallback(() => {
@@ -193,7 +197,19 @@ export default function TrendPage() {
         {loading && <p className="text-sm text-gray-500">Loading…</p>}
 
         {!loading && !error && items.length === 0 && (
-          <p className="text-sm text-gray-500">No expense data for the selected period.</p>
+          <p className="text-sm text-gray-500">
+            {!hasTransactions ? (
+              <>
+                No transactions yet.{" "}
+                <Link to="/imports" className="text-indigo-600 hover:underline">
+                  Import a CSV
+                </Link>{" "}
+                to get started.
+              </>
+            ) : (
+              "No expense data for the selected period."
+            )}
+          </p>
         )}
 
         {!loading && !error && items.length > 0 && (
