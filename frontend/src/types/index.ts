@@ -146,6 +146,22 @@ export interface ImportsResponse {
   next_cursor: number | null;
 }
 
+export interface ImportDetail {
+  id: number;
+  filename: string;
+  imported_at: string;
+  status: string;
+  row_count: number;
+  enriched_rows: number;
+  skipped_duplicates: number;
+  account_name: string | null;
+  transaction_count: number;
+  total_amount: string;
+  min_date: string | null;
+  max_date: string | null;
+  by_month: { month: string; count: number }[];
+}
+
 export interface ImportCsvResponse {
   csv_import_id: number;
   filename: string;

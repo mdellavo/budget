@@ -579,7 +579,14 @@ export default function ImportsPage() {
             ) : (
               allRows.map((row) => (
                 <tr key={row.id} className="hover:bg-gray-50">
-                  <td className="px-4 py-2 text-gray-800 font-mono text-xs">{row.filename}</td>
+                  <td className="px-4 py-2 font-mono text-xs">
+                    <Link
+                      to={`/imports/${row.id}`}
+                      className="text-indigo-600 hover:underline font-medium"
+                    >
+                      {row.filename}
+                    </Link>
+                  </td>
                   <td className="px-4 py-2 text-gray-600">
                     {row.account ?? <span className="text-gray-300">—</span>}
                   </td>

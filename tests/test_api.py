@@ -275,6 +275,62 @@ class TestImports:
         r = await client.get("/imports/99999/progress")
         assert r.status_code == 404
 
+    async def test_get_import_details(
+        self, client, db_session, make_account, make_transaction
+    ):
+        acct = await make_account("Details Account")
+        ci = CsvImport(
+            user_id=1,
+            account_id=acct.id,
+            filename="details.csv",
+            row_count=3,
+            enriched_rows=3,
+            skipped_duplicates=1,
+            status="complete",
+        )
+        db_session.add(ci)
+        await db_session.flush()
+        from datetime import date as _date
+        from decimal import Decimal
+
+        await make_transaction(
+            acct.id,
+            amount=Decimal("-50.00"),
+            txn_date=_date(2025, 1, 10),
+            csv_import_id=ci.id,
+        )
+        await make_transaction(
+            acct.id,
+            amount=Decimal("-30.00"),
+            txn_date=_date(2025, 1, 20),
+            csv_import_id=ci.id,
+        )
+        await make_transaction(
+            acct.id,
+            amount=Decimal("-20.00"),
+            txn_date=_date(2025, 2, 5),
+            csv_import_id=ci.id,
+        )
+        await db_session.commit()
+
+        r = await client.get(f"/imports/{ci.id}/details")
+        assert r.status_code == 200
+        d = r.json()
+        assert d["id"] == ci.id
+        assert d["filename"] == "details.csv"
+        assert d["account_name"] == "Details Account"
+        assert d["transaction_count"] == 3
+        assert d["skipped_duplicates"] == 1
+        assert d["min_date"] == "2025-01-10"
+        assert d["max_date"] == "2025-02-05"
+        assert len(d["by_month"]) == 2
+        assert d["by_month"][0] == {"month": "2025-01", "count": 2}
+        assert d["by_month"][1] == {"month": "2025-02", "count": 1}
+
+    async def test_get_import_details_not_found(self, client):
+        r = await client.get("/imports/99999/details")
+        assert r.status_code == 404
+
     async def test_list_filename_filter(self, client, db_session, make_account):
         acct = await make_account()
         ci1 = CsvImport(

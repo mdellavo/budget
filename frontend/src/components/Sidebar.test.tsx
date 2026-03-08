@@ -30,7 +30,6 @@ describe("Sidebar", () => {
       "Transactions",
       "Accounts",
       "Merchants",
-      "Categories",
       "Imports",
       "Recurring",
       "Monthly",
@@ -38,6 +37,8 @@ describe("Sidebar", () => {
     for (const label of expectedLabels) {
       expect(screen.getByRole("link", { name: new RegExp(label, "i") })).toBeInTheDocument();
     }
+    // "Categories" also matches "Mixed Categories", so check by href instead
+    expect(document.querySelector('a[href="/categories"]')).toBeInTheDocument();
   });
 
   it("links point to the correct routes", () => {

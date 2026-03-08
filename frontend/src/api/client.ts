@@ -10,6 +10,7 @@ import type {
   EnrichmentDebugResponse,
   ImportsResponse,
   ImportCsvResponse,
+  ImportDetail,
   ImportProgress,
   MerchantItem,
   MerchantsResponse,
@@ -383,6 +384,12 @@ export async function getTrendSummary(
   const q = qs.toString();
   return handleResponse<ReportSummary>(
     await fetch(`${BASE}/category-trends/summary${q ? `?${q}` : ""}`, { headers: authHeaders() })
+  );
+}
+
+export async function getImportDetails(importId: number): Promise<ImportDetail> {
+  return handleResponse<ImportDetail>(
+    await fetch(`${BASE}/imports/${importId}/details`, { headers: authHeaders() })
   );
 }
 

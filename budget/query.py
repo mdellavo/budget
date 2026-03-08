@@ -1055,6 +1055,56 @@ class CsvImportQueries:
             .values(status="in-progress", enriched_rows=0)
         )
 
+    async def get_details(self, import_id: int) -> dict | None:
+        imp = await self.get_by_id(import_id)
+        if imp is None:
+            return None
+        if self.user_id is not None and imp.user_id != self.user_id:
+            return None
+
+        user_filter: list = []
+        if self.user_id is not None:
+            user_filter = [Transaction.user_id == self.user_id]
+
+        stats = await self.db.execute(
+            select(
+                func.count(Transaction.id).label("transaction_count"),
+                func.coalesce(func.sum(Transaction.amount), 0).label("total_amount"),
+                func.min(Transaction.date).label("min_date"),
+                func.max(Transaction.date).label("max_date"),
+            ).where(Transaction.csv_import_id == import_id, *user_filter)
+        )
+        row = stats.one()
+
+        monthly = await self.db.execute(
+            select(
+                func.strftime("%Y-%m", Transaction.date).label("month"),
+                func.count(Transaction.id).label("count"),
+            )
+            .where(Transaction.csv_import_id == import_id, *user_filter)
+            .group_by(func.strftime("%Y-%m", Transaction.date))
+            .order_by(text("month"))
+        )
+
+        account = await self.db.get(Account, imp.account_id)
+        account_name = account.name if account else None
+
+        return {
+            "id": imp.id,
+            "filename": imp.filename,
+            "imported_at": imp.imported_at,
+            "status": imp.status,
+            "row_count": imp.row_count,
+            "enriched_rows": imp.enriched_rows,
+            "skipped_duplicates": imp.skipped_duplicates,
+            "account_name": account_name,
+            "transaction_count": row.transaction_count,
+            "total_amount": str(row.total_amount),
+            "min_date": str(row.min_date) if row.min_date else None,
+            "max_date": str(row.max_date) if row.max_date else None,
+            "by_month": [{"month": r.month, "count": r.count} for r in monthly],
+        }
+
     async def delete(self, import_id: int) -> bool:
         csv_import = await self.db.get(CsvImport, import_id)
         if csv_import is None:

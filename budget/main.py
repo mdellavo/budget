@@ -1347,6 +1347,19 @@ async def list_imports(
     }
 
 
+@app.get("/imports/{import_id}/details")
+async def get_import_details(
+    import_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    iq = CsvImportQueries(db, user_id=current_user.id)
+    details = await iq.get_details(import_id)
+    if details is None:
+        raise HTTPException(status_code=404, detail="Import not found")
+    return details
+
+
 @app.get("/imports/{import_id}/progress")
 async def get_import_progress(
     import_id: int,

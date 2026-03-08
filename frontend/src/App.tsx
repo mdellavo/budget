@@ -10,6 +10,7 @@ import AccountsPage from "./pages/AccountsPage";
 import MerchantsPage from "./pages/MerchantsPage";
 import MerchantMergePage from "./pages/MerchantMergePage";
 import ImportsPage from "./pages/ImportsPage";
+import ImportDetailPage from "./pages/ImportDetailPage";
 import RecurringPage from "./pages/RecurringPage";
 import MonthlyPage from "./pages/MonthlyPage";
 import YearlyPage from "./pages/YearlyPage";
@@ -76,6 +77,7 @@ export default function App() {
                       <Route path="/merchants" element={<MerchantsPage />} />
                       <Route path="/merchants/merge" element={<MerchantMergePage />} />
                       <Route path="/imports" element={<ImportsPage />} />
+                      <Route path="/imports/:id" element={<ImportDetailPage />} />
                       <Route path="/recurring" element={<RecurringPage />} />
                       <Route path="/monthly" element={<MonthlyPage />} />
                       <Route path="/yearly" element={<YearlyPage />} />

@@ -622,6 +622,12 @@ export default function HelpPage() {
                 pointed at deleted transactions are automatically cleared.
               </li>
               <li>Click the transaction count to view that import's transactions.</li>
+              <li>
+                <strong>Import detail view</strong> — click an import filename to open a detail page
+                showing transaction count, total amount, date range, skipped duplicates, and a
+                monthly histogram of transaction volume. A <em>View transactions</em> button links
+                directly to the filtered Transactions page.
+              </li>
             </ul>
           </div>
         </section>

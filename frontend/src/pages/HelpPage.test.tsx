@@ -25,7 +25,9 @@ describe("HelpPage", () => {
     expect(screen.getByRole("heading", { name: "Accounts" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /Merchants/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Card Holders" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /Categories/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /Categories & Classification/i })
+    ).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Importing Transactions" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Recurring Charges" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Monthly Reports" })).toBeInTheDocument();
