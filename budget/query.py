@@ -2052,7 +2052,14 @@ class AiSummaryCacheQueries:
         )
         return json.loads(row.summary_json) if row else None
 
-    async def set(self, period_type: str, period_key: str, summary: dict) -> None:
+    async def set(
+        self,
+        period_type: str,
+        period_key: str,
+        summary: dict,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+    ) -> None:
         if self.user_id is None:
             return
         await self.db.execute(
@@ -2063,12 +2070,16 @@ class AiSummaryCacheQueries:
                 period_key=period_key,
                 summary_json=json.dumps(summary),
                 generated_at=datetime.utcnow(),
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
             )
             .on_conflict_do_update(
                 index_elements=["user_id", "period_type", "period_key"],
                 set_={
                     "summary_json": json.dumps(summary),
                     "generated_at": datetime.utcnow(),
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens,
                 },
             )
         )
@@ -2090,6 +2101,50 @@ class AiSummaryCacheQueries:
                 AiSummaryCache.period_key == period_key,
             )
         )
+
+    async def debug_summary(self) -> dict:
+        if self.user_id is None:
+            return {
+                "by_type": [],
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "total_count": 0,
+            }
+        rows = (
+            await self.db.execute(
+                select(
+                    AiSummaryCache.period_type,
+                    func.count(AiSummaryCache.id).label("count"),
+                    func.sum(AiSummaryCache.input_tokens).label("total_input"),
+                    func.sum(AiSummaryCache.output_tokens).label("total_output"),
+                    func.avg(AiSummaryCache.input_tokens).label("avg_input"),
+                    func.avg(AiSummaryCache.output_tokens).label("avg_output"),
+                )
+                .where(AiSummaryCache.user_id == self.user_id)
+                .group_by(AiSummaryCache.period_type)
+                .order_by(AiSummaryCache.period_type)
+            )
+        ).all()
+        by_type = [
+            {
+                "period_type": r.period_type,
+                "count": r.count,
+                "total_input_tokens": r.total_input or 0,
+                "total_output_tokens": r.total_output or 0,
+                "avg_input_tokens": round(r.avg_input or 0, 1),
+                "avg_output_tokens": round(r.avg_output or 0, 1),
+            }
+            for r in rows
+        ]
+        total_in = sum(r["total_input_tokens"] for r in by_type)
+        total_out = sum(r["total_output_tokens"] for r in by_type)
+        total_count = sum(r["count"] for r in by_type)
+        return {
+            "by_type": by_type,
+            "total_input_tokens": total_in,
+            "total_output_tokens": total_out,
+            "total_count": total_count,
+        }
 
 
 class EnrichmentBatchQueries:

@@ -2259,7 +2259,7 @@ class TestMonthlySummaryPeriodMeta:
 
         mock_summarize = mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=FAKE_SUMMARY,
+            return_value=(FAKE_SUMMARY, 100, 50),
         )
         r = await client.get(f"/monthly/{current_month}/summary")
         assert r.status_code == 200
@@ -2280,7 +2280,7 @@ class TestMonthlySummaryPeriodMeta:
 
         mock_summarize = mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=FAKE_SUMMARY,
+            return_value=(FAKE_SUMMARY, 100, 50),
         )
         r = await client.get("/monthly/2024-01/summary")
         assert r.status_code == 200
@@ -2302,7 +2302,7 @@ class TestMonthlySummaryPeriodMeta:
 
         mock_summarize = mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=FAKE_SUMMARY,
+            return_value=(FAKE_SUMMARY, 100, 50),
         )
         await client.get(f"/monthly/{current_month}/summary")
         await client.get(f"/monthly/{current_month}/summary")
@@ -2318,7 +2318,7 @@ class TestMonthlySummaryPeriodMeta:
 
         mock_summarize = mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=FAKE_SUMMARY,
+            return_value=(FAKE_SUMMARY, 100, 50),
         )
         await client.get("/monthly/2024-01/summary")
         await client.get("/monthly/2024-01/summary")
@@ -2339,7 +2339,7 @@ class TestYearlySummaryPeriodMeta:
 
         mock_summarize = mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=FAKE_SUMMARY,
+            return_value=(FAKE_SUMMARY, 100, 50),
         )
         r = await client.get(f"/yearly/{current_year}/summary")
         assert r.status_code == 200
@@ -2360,7 +2360,7 @@ class TestYearlySummaryPeriodMeta:
 
         mock_summarize = mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=FAKE_SUMMARY,
+            return_value=(FAKE_SUMMARY, 100, 50),
         )
         r = await client.get("/yearly/2024/summary")
         assert r.status_code == 200
@@ -2382,7 +2382,7 @@ class TestYearlySummaryPeriodMeta:
 
         mock_summarize = mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=FAKE_SUMMARY,
+            return_value=(FAKE_SUMMARY, 100, 50),
         )
         await client.get(f"/yearly/{current_year}/summary")
         await client.get(f"/yearly/{current_year}/summary")
@@ -2397,7 +2397,7 @@ class TestYearlySummaryPeriodMeta:
 
         mock_summarize = mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=FAKE_SUMMARY,
+            return_value=(FAKE_SUMMARY, 100, 50),
         )
         await client.get("/yearly/2024/summary")
         await client.get("/yearly/2024/summary")
@@ -2812,7 +2812,7 @@ class TestBudgetSummary:
         )
         mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=self.FAKE_SUMMARY,
+            return_value=(self.FAKE_SUMMARY, 100, 50),
         )
         r = await client.get("/budgets/2026-03/summary")
         assert r.status_code == 200
@@ -2830,7 +2830,7 @@ class TestBudgetSummary:
         )
         mock_summarize = mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=self.FAKE_SUMMARY,
+            return_value=(self.FAKE_SUMMARY, 100, 50),
         )
         await client.get("/budgets/2026-03/summary")
         await client.get("/budgets/2026-03/summary")
@@ -2845,7 +2845,7 @@ class TestBudgetSummary:
         )
         mock_summarize = mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=self.FAKE_SUMMARY,
+            return_value=(self.FAKE_SUMMARY, 100, 50),
         )
         await client.get("/budgets/2026-03/summary")
         await client.get("/budgets/2026-03/summary", params={"force": "true"})
@@ -2867,7 +2867,7 @@ class TestCategoriesSummary:
         await make_transaction(acct.id, amount=Decimal("-50.00"), subcategory_id=sub.id)
         mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=self.FAKE_SUMMARY,
+            return_value=(self.FAKE_SUMMARY, 100, 50),
         )
         r = await client.get("/categories/summary")
         assert r.status_code == 200
@@ -2884,7 +2884,7 @@ class TestCategoriesSummary:
         await make_transaction(acct.id, amount=Decimal("-50.00"), subcategory_id=sub.id)
         mock_summarize = mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=self.FAKE_SUMMARY,
+            return_value=(self.FAKE_SUMMARY, 100, 50),
         )
         await client.get("/categories/summary")
         await client.get("/categories/summary")
@@ -2898,7 +2898,7 @@ class TestCategoriesSummary:
         await make_transaction(acct.id, amount=Decimal("-50.00"), subcategory_id=sub.id)
         mock_summarize = mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=self.FAKE_SUMMARY,
+            return_value=(self.FAKE_SUMMARY, 100, 50),
         )
         await client.get("/categories/summary")
         await client.get("/categories/summary", params={"force": "true"})
@@ -2927,7 +2927,7 @@ class TestRecurringSummary:
             )
         mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=self.FAKE_SUMMARY,
+            return_value=(self.FAKE_SUMMARY, 100, 50),
         )
         r = await client.get("/recurring/summary")
         assert r.status_code == 200
@@ -2951,7 +2951,7 @@ class TestRecurringSummary:
             )
         mock_summarize = mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=self.FAKE_SUMMARY,
+            return_value=(self.FAKE_SUMMARY, 100, 50),
         )
         await client.get("/recurring/summary")
         await client.get("/recurring/summary")
@@ -2972,7 +2972,7 @@ class TestRecurringSummary:
             )
         mock_summarize = mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=self.FAKE_SUMMARY,
+            return_value=(self.FAKE_SUMMARY, 100, 50),
         )
         await client.get("/recurring/summary")
         await client.get("/recurring/summary", params={"force": "true"})
@@ -2999,7 +2999,7 @@ class TestTrendsSummary:
         )
         mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=self.FAKE_SUMMARY,
+            return_value=(self.FAKE_SUMMARY, 100, 50),
         )
         r = await client.get("/category-trends/summary")
         assert r.status_code == 200
@@ -3023,7 +3023,7 @@ class TestTrendsSummary:
         )
         mock_summarize = mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=self.FAKE_SUMMARY,
+            return_value=(self.FAKE_SUMMARY, 100, 50),
         )
         await client.get("/category-trends/summary")
         await client.get("/category-trends/summary")
@@ -3042,7 +3042,7 @@ class TestTrendsSummary:
         )
         mock_summarize = mocker.patch(
             "budget.main.report_summarizer.summarize",
-            return_value=self.FAKE_SUMMARY,
+            return_value=(self.FAKE_SUMMARY, 100, 50),
         )
         await client.get("/category-trends/summary")
         await client.get("/category-trends/summary", params={"force": "true"})

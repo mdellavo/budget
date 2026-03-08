@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { http, HttpResponse } from "msw";
 import { server } from "../mocks/server";
 import DebugPage from "./DebugPage";
-import type { EnrichmentDebugResponse } from "../types";
+import type { AiSummaryDebugResponse, EnrichmentDebugResponse } from "../types";
 
 function renderPage() {
   return render(
@@ -15,13 +15,20 @@ function renderPage() {
   );
 }
 
-const emptyResponse: EnrichmentDebugResponse = {
+const emptyEnrichResponse: EnrichmentDebugResponse = {
   imports: [],
   total_input_tokens: 0,
   total_output_tokens: 0,
 };
 
-const sampleResponse: EnrichmentDebugResponse = {
+const emptySummaryResponse: AiSummaryDebugResponse = {
+  by_type: [],
+  total_input_tokens: 0,
+  total_output_tokens: 0,
+  total_count: 0,
+};
+
+const sampleEnrichResponse: EnrichmentDebugResponse = {
   imports: [
     {
       id: 1,
@@ -70,10 +77,26 @@ const sampleResponse: EnrichmentDebugResponse = {
   total_output_tokens: 6000,
 };
 
+const sampleSummaryResponse: AiSummaryDebugResponse = {
+  by_type: [
+    {
+      period_type: "monthly",
+      count: 3,
+      total_input_tokens: 1200,
+      total_output_tokens: 300,
+      avg_input_tokens: 400,
+      avg_output_tokens: 100,
+    },
+  ],
+  total_input_tokens: 1200,
+  total_output_tokens: 300,
+  total_count: 3,
+};
+
 describe("DebugPage", () => {
   it("shows heading", async () => {
     renderPage();
-    expect(await screen.findByText("Enrichment Debug")).toBeInTheDocument();
+    expect(await screen.findByText("API Usage Debug")).toBeInTheDocument();
   });
 
   it("shows empty state when no batches", async () => {
@@ -81,8 +104,10 @@ describe("DebugPage", () => {
     expect(await screen.findByText(/No enrichment batches recorded yet/)).toBeInTheDocument();
   });
 
-  it("shows summary totals", async () => {
-    server.use(http.get("/api/debug/enrichment-batches", () => HttpResponse.json(sampleResponse)));
+  it("shows summary totals for enrichment", async () => {
+    server.use(
+      http.get("/api/debug/enrichment-batches", () => HttpResponse.json(sampleEnrichResponse))
+    );
     renderPage();
     // "$0.2250" = (45000/1M)*$3 + (6000/1M)*$15 — appears in summary card and import row
     const costs = await screen.findAllByText("$0.2250");
@@ -90,13 +115,17 @@ describe("DebugPage", () => {
   });
 
   it("shows import filename in table", async () => {
-    server.use(http.get("/api/debug/enrichment-batches", () => HttpResponse.json(sampleResponse)));
+    server.use(
+      http.get("/api/debug/enrichment-batches", () => HttpResponse.json(sampleEnrichResponse))
+    );
     renderPage();
     expect(await screen.findByText("checking.csv")).toBeInTheDocument();
   });
 
   it("expands row to show batches on click", async () => {
-    server.use(http.get("/api/debug/enrichment-batches", () => HttpResponse.json(sampleResponse)));
+    server.use(
+      http.get("/api/debug/enrichment-batches", () => HttpResponse.json(sampleEnrichResponse))
+    );
     renderPage();
     const row = await screen.findByText("checking.csv");
     await userEvent.click(row);
@@ -117,9 +146,25 @@ describe("DebugPage", () => {
   });
 
   it("shows zero cost with empty data", async () => {
-    server.use(http.get("/api/debug/enrichment-batches", () => HttpResponse.json(emptyResponse)));
+    server.use(
+      http.get("/api/debug/enrichment-batches", () => HttpResponse.json(emptyEnrichResponse)),
+      http.get("/api/debug/ai-summaries", () => HttpResponse.json(emptySummaryResponse))
+    );
     renderPage();
-    // Cost should show $0.0000
-    expect(await screen.findByText("$0.0000")).toBeInTheDocument();
+    // Cost should show $0.0000 (multiple: enrichment cost, summary cost, avg cost)
+    const zeroCosts = await screen.findAllByText("$0.0000");
+    expect(zeroCosts.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("shows AI summaries section with period type row", async () => {
+    server.use(http.get("/api/debug/ai-summaries", () => HttpResponse.json(sampleSummaryResponse)));
+    renderPage();
+    expect(await screen.findByText("AI Summaries")).toBeInTheDocument();
+    expect(await screen.findByText("monthly")).toBeInTheDocument();
+  });
+
+  it("shows empty state for AI summaries when none recorded", async () => {
+    renderPage();
+    expect(await screen.findByText(/No AI summaries recorded yet/)).toBeInTheDocument();
   });
 });

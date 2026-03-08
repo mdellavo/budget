@@ -268,5 +268,7 @@ class AiSummaryCache(Base):
     )  # '2026-02' | '2026' | 'YYYY-MM-DD:YYYY-MM-DD' | 'all'
     summary_json: Mapped[str] = mapped_column(String(8000))
     generated_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    input_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
+    output_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
 
     __table_args__ = (UniqueConstraint("user_id", "period_type", "period_key"),)

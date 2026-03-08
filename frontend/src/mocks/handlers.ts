@@ -69,4 +69,12 @@ export const handlers = [
   http.get("/api/debug/enrichment-batches", () =>
     HttpResponse.json({ imports: [], total_input_tokens: 0, total_output_tokens: 0 })
   ),
+  http.get("/api/debug/ai-summaries", () =>
+    HttpResponse.json({
+      by_type: [],
+      total_input_tokens: 0,
+      total_output_tokens: 0,
+      total_count: 0,
+    })
+  ),
 ];

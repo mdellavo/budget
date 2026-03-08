@@ -527,11 +527,11 @@ SUMMARIZE_INPUT_SCHEMA = {
 class ReportSummarizer:
     model = "claude-haiku-4-5-20251001"
 
-    def summarize(self, period_label: str, report_data: dict) -> dict:
+    def summarize(self, period_label: str, report_data: dict) -> tuple[dict, int, int]:
         """
         period_label: human-readable string e.g. "February 2026" or "2025"
         report_data:  the full monthly/yearly report dict (summary + category_breakdown)
-        Returns: { narrative, insights, recommendations }
+        Returns: ({ narrative, insights, recommendations }, input_tokens, output_tokens)
         """
         import json
 
@@ -556,7 +556,11 @@ class ReportSummarizer:
         )
         for block in response.content:
             if block.type == "tool_use" and block.name == "write_summary":
-                return block.input
+                return (
+                    block.input,
+                    response.usage.input_tokens,
+                    response.usage.output_tokens,
+                )
         raise ValueError("No tool use block returned from Claude")
 
 

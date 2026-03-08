@@ -809,25 +809,23 @@ export default function HelpPage() {
           <h2 className="text-lg font-semibold text-gray-900 mb-3">Debug</h2>
           <div className="space-y-3 text-sm text-gray-700">
             <p>
-              The <strong>Debug</strong> page (Manage → Debug) shows per-import enrichment batch
-              statistics, including token counts and estimated API costs.
+              The <strong>API Usage Debug</strong> page (Manage → Debug) shows token counts and
+              estimated API costs for both transaction enrichment and AI-generated summaries.
             </p>
-            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Summary card</h3>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Enrichment section</h3>
             <p>
-              The top card displays total input tokens, output tokens, combined token count, and an
-              estimated cost across all imports.
+              Shows per-import enrichment batch statistics. Click any import row to expand it and
+              see the individual batches, including row count, tokens, cost, status, and duration.
+              Costs use claude-sonnet-4-6 pricing: <strong>$3.00/MTok</strong> input and{" "}
+              <strong>$15.00/MTok</strong> output.
             </p>
-            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Import table</h3>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">AI Summaries section</h3>
             <p>
-              Each row represents one CSV import. Click a row to expand it and see the individual
-              batches that made up the enrichment run. Each batch shows row count, tokens, cost,
-              status (success or failed), and duration.
-            </p>
-            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Pricing</h3>
-            <p>
-              Costs are estimated using claude-sonnet-4-6 list pricing: <strong>$3.00/MTok</strong>{" "}
-              input and <strong>$15.00/MTok</strong> output. Cache read tokens are not broken out
-              separately.
+              Shows cached AI summaries grouped by period type (monthly, yearly, overview, etc.),
+              with total and average token counts and estimated cost per call. Costs use
+              claude-haiku-4-5 pricing: <strong>$0.80/MTok</strong> input and{" "}
+              <strong>$4.00/MTok</strong> output. Only summaries generated after token tracking was
+              enabled will have non-zero counts.
             </p>
           </div>
         </section>

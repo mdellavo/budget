@@ -553,13 +553,13 @@ async def get_recurring_summary(
     }
 
     try:
-        result = await asyncio.to_thread(
+        result, in_tok, out_tok = await asyncio.to_thread(
             report_summarizer.summarize, "Recurring Charges", report
         )
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"AI summarization failed: {e}")
 
-    await cache.set("recurring", period_key, result)
+    await cache.set("recurring", period_key, result, in_tok, out_tok)
     await db.commit()
     return result
 
@@ -653,14 +653,14 @@ async def get_monthly_summary(
     }
 
     try:
-        result = await asyncio.to_thread(
+        result, in_tok, out_tok = await asyncio.to_thread(
             report_summarizer.summarize, _format_month_label(month), report
         )
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"AI summarization failed: {e}")
 
     if is_complete:
-        await cache.set("monthly", month, result)
+        await cache.set("monthly", month, result, in_tok, out_tok)
         await db.commit()
     return result
 
@@ -752,12 +752,14 @@ async def get_yearly_summary(
     }
 
     try:
-        result = await asyncio.to_thread(report_summarizer.summarize, year, report)
+        result, in_tok, out_tok = await asyncio.to_thread(
+            report_summarizer.summarize, year, report
+        )
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"AI summarization failed: {e}")
 
     if is_complete:
-        await cache.set("yearly", year, result)
+        await cache.set("yearly", year, result, in_tok, out_tok)
         await db.commit()
     return result
 
@@ -837,14 +839,14 @@ async def get_overview_summary(
         report["period_meta"] = {"is_complete": False, "date_to": date_to}
 
     try:
-        result = await asyncio.to_thread(
+        result, in_tok, out_tok = await asyncio.to_thread(
             report_summarizer.summarize, period_label, report
         )
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"AI summarization failed: {e}")
 
     if overview_is_complete:
-        await cache.set("overview", period_key, result)
+        await cache.set("overview", period_key, result, in_tok, out_tok)
         await db.commit()
     return result
 
@@ -1011,7 +1013,7 @@ async def get_trends_summary(
     }
 
     try:
-        result = await asyncio.to_thread(
+        result, in_tok, out_tok = await asyncio.to_thread(
             report_summarizer.summarize,
             f"Spending Trends — {period_label}",
             report,
@@ -1019,7 +1021,7 @@ async def get_trends_summary(
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"AI summarization failed: {e}")
 
-    await cache.set("trends", period_key, result)
+    await cache.set("trends", period_key, result, in_tok, out_tok)
     await db.commit()
     return result
 
@@ -1233,7 +1235,7 @@ async def get_categories_summary(
     }
 
     try:
-        result = await asyncio.to_thread(
+        result, in_tok, out_tok = await asyncio.to_thread(
             report_summarizer.summarize,
             f"Category Breakdown — {period_label}",
             report,
@@ -1241,7 +1243,7 @@ async def get_categories_summary(
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"AI summarization failed: {e}")
 
-    await cache.set("categories", period_key, result)
+    await cache.set("categories", period_key, result, in_tok, out_tok)
     await db.commit()
     return result
 
@@ -2525,7 +2527,7 @@ async def get_budget_summary(
     }
 
     try:
-        result = await asyncio.to_thread(
+        result, in_tok, out_tok = await asyncio.to_thread(
             report_summarizer.summarize,
             f"Budget — {_format_month_label(month)}",
             report,
@@ -2533,7 +2535,7 @@ async def get_budget_summary(
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"AI summarization failed: {e}")
 
-    await cache.set("budget", month, result)
+    await cache.set("budget", month, result, in_tok, out_tok)
     await db.commit()
     return result
 
@@ -2584,3 +2586,14 @@ async def debug_enrichment_batches(
 
     bq = EnrichmentBatchQueries(db, current_user.id)
     return await bq.summary()
+
+
+@app.get("/debug/ai-summaries")
+async def debug_ai_summaries(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from .query import AiSummaryCacheQueries
+
+    cq = AiSummaryCacheQueries(db, current_user.id)
+    return await cq.debug_summary()

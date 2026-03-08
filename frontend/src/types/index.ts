@@ -352,6 +352,22 @@ export interface EnrichmentDebugResponse {
   total_output_tokens: number;
 }
 
+export interface AiSummaryTypeStats {
+  period_type: string;
+  count: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  avg_input_tokens: number;
+  avg_output_tokens: number;
+}
+
+export interface AiSummaryDebugResponse {
+  by_type: AiSummaryTypeStats[];
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_count: number;
+}
+
 export interface MixedCategoryTransaction {
   id: number;
   date: string;

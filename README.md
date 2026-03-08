@@ -125,6 +125,10 @@ A personal finance app that imports bank/credit card CSVs, auto-categorizes tran
 - Assign a friendly name to each card number
 - Filter by name or card number; click to view that cardholder's transactions
 
+### API Usage Debug
+- **Enrichment section** — per-import token counts and estimated cost; expand any import to see individual batch details (rows, tokens, status, duration)
+- **AI Summaries section** — cached summaries grouped by period type (monthly, yearly, overview, trends, categories, budget, recurring) with total and average token counts and estimated cost per call; uses claude-haiku-4-5 pricing ($0.80/MTok input, $4.00/MTok output)
+
 ## Setup
 
 ### Environment variables

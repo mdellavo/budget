@@ -1,5 +1,6 @@
 import type {
   AccountsResponse,
+  AiSummaryDebugResponse,
   BudgetItem,
   BudgetsResponse,
   CardHolderItem,
@@ -782,6 +783,12 @@ export async function rematchTransfers(): Promise<{ pairs_linked: number }> {
 export async function getEnrichmentDebug(): Promise<EnrichmentDebugResponse> {
   return handleResponse<EnrichmentDebugResponse>(
     await fetch(`${BASE}/debug/enrichment-batches`, { headers: authHeaders() })
+  );
+}
+
+export async function getAiSummaryDebug(): Promise<AiSummaryDebugResponse> {
+  return handleResponse<AiSummaryDebugResponse>(
+    await fetch(`${BASE}/debug/ai-summaries`, { headers: authHeaders() })
   );
 }
 

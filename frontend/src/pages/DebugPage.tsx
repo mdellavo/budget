@@ -1,13 +1,31 @@
 import { useEffect, useState } from "react";
-import { getEnrichmentDebug } from "../api/client";
-import type { BatchItem, EnrichmentDebugResponse, ImportBatchSummary } from "../types";
+import { getAiSummaryDebug, getEnrichmentDebug } from "../api/client";
+import type {
+  AiSummaryDebugResponse,
+  AiSummaryTypeStats,
+  BatchItem,
+  EnrichmentDebugResponse,
+  ImportBatchSummary,
+} from "../types";
 
-const INPUT_COST_PER_MTOK = 3.0; // $3 per million input tokens (claude-sonnet-4-6)
-const OUTPUT_COST_PER_MTOK = 15.0; // $15 per million output tokens (claude-sonnet-4-6)
+// Enrichment: claude-sonnet-4-6 pricing
+const INPUT_COST_PER_MTOK = 3.0;
+const OUTPUT_COST_PER_MTOK = 15.0;
 
 function calcCost(inputTok: number, outputTok: number): number {
   return (
     (inputTok / 1_000_000) * INPUT_COST_PER_MTOK + (outputTok / 1_000_000) * OUTPUT_COST_PER_MTOK
+  );
+}
+
+// AI Summaries: claude-haiku-4-5 pricing
+const HAIKU_INPUT_COST_PER_MTOK = 0.8;
+const HAIKU_OUTPUT_COST_PER_MTOK = 4.0;
+
+function calcHaikuCost(inputTok: number, outputTok: number): number {
+  return (
+    (inputTok / 1_000_000) * HAIKU_INPUT_COST_PER_MTOK +
+    (outputTok / 1_000_000) * HAIKU_OUTPUT_COST_PER_MTOK
   );
 }
 
@@ -127,30 +145,62 @@ function ImportRow({ imp }: { imp: ImportBatchSummary }) {
   );
 }
 
+function SummaryTypeRow({ row }: { row: AiSummaryTypeStats }) {
+  const cost = calcHaikuCost(row.total_input_tokens, row.total_output_tokens);
+  const avgCost = row.count > 0 ? cost / row.count : 0;
+  return (
+    <tr className="border-t border-gray-200">
+      <td className="px-4 py-3 font-medium text-gray-800">{row.period_type}</td>
+      <td className="px-4 py-3 text-right text-gray-600">{row.count}</td>
+      <td className="px-4 py-3 text-right text-gray-600">{formatNum(row.total_input_tokens)}</td>
+      <td className="px-4 py-3 text-right text-gray-600">{formatNum(row.total_output_tokens)}</td>
+      <td className="px-4 py-3 text-right text-gray-600">{formatNum(row.avg_input_tokens)}</td>
+      <td className="px-4 py-3 text-right text-gray-600">{formatNum(row.avg_output_tokens)}</td>
+      <td className="px-4 py-3 text-right font-medium text-gray-800">{formatCost(cost)}</td>
+      <td className="px-4 py-3 text-right text-gray-600">{formatCost(avgCost)}</td>
+    </tr>
+  );
+}
+
 export default function DebugPage() {
-  const [data, setData] = useState<EnrichmentDebugResponse | null>(null);
+  const [enrichData, setEnrichData] = useState<EnrichmentDebugResponse | null>(null);
+  const [summaryData, setSummaryData] = useState<AiSummaryDebugResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    getEnrichmentDebug()
-      .then(setData)
+    Promise.all([getEnrichmentDebug(), getAiSummaryDebug()])
+      .then(([enrich, summary]) => {
+        setEnrichData(enrich);
+        setSummaryData(summary);
+      })
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
   }, []);
 
-  const totalCost = data ? calcCost(data.total_input_tokens, data.total_output_tokens) : 0;
-  const totalRows = data ? data.imports.reduce((sum, imp) => sum + imp.row_count, 0) : 0;
+  const totalCost = enrichData
+    ? calcCost(enrichData.total_input_tokens, enrichData.total_output_tokens)
+    : 0;
+  const totalRows = enrichData
+    ? enrichData.imports.reduce((sum, imp) => sum + imp.row_count, 0)
+    : 0;
+
+  const summaryTotalCost = summaryData
+    ? calcHaikuCost(summaryData.total_input_tokens, summaryData.total_output_tokens)
+    : 0;
+  const summaryAvgCost =
+    summaryData && summaryData.total_count > 0 ? summaryTotalCost / summaryData.total_count : 0;
 
   return (
     <div className="p-6 max-w-6xl mx-auto">
-      <h1 className="text-2xl font-bold text-gray-900 mb-6">Enrichment Debug</h1>
+      <h1 className="text-2xl font-bold text-gray-900 mb-6">API Usage Debug</h1>
 
       {loading && <p className="text-gray-500">Loading…</p>}
       {error && <p className="text-red-600">{error}</p>}
 
-      {data && (
+      {enrichData && (
         <>
+          <h2 className="text-lg font-semibold text-gray-800 mb-3">Enrichment</h2>
           {/* Summary card */}
           <div className="bg-white rounded-lg border border-gray-200 p-5 mb-6 grid grid-cols-2 sm:grid-cols-3 gap-4">
             <div>
@@ -174,7 +224,7 @@ export default function DebugPage() {
                 Total input tokens
               </div>
               <div className="text-xl font-semibold text-gray-800">
-                {formatNum(data.total_input_tokens)}
+                {formatNum(enrichData.total_input_tokens)}
               </div>
             </div>
             <div>
@@ -182,13 +232,13 @@ export default function DebugPage() {
                 Total output tokens
               </div>
               <div className="text-xl font-semibold text-gray-800">
-                {formatNum(data.total_output_tokens)}
+                {formatNum(enrichData.total_output_tokens)}
               </div>
             </div>
             <div>
               <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">Total tokens</div>
               <div className="text-xl font-semibold text-gray-800">
-                {formatNum(data.total_input_tokens + data.total_output_tokens)}
+                {formatNum(enrichData.total_input_tokens + enrichData.total_output_tokens)}
               </div>
             </div>
             <div className="col-span-2 sm:col-span-3 text-xs text-gray-400">
@@ -197,12 +247,12 @@ export default function DebugPage() {
             </div>
           </div>
 
-          {data.imports.length === 0 ? (
-            <div className="bg-white rounded-lg border border-gray-200 p-8 text-center text-gray-500">
+          {enrichData.imports.length === 0 ? (
+            <div className="bg-white rounded-lg border border-gray-200 p-8 text-center text-gray-500 mb-8">
               No enrichment batches recorded yet. Import a CSV to see data here.
             </div>
           ) : (
-            <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+            <div className="bg-white rounded-lg border border-gray-200 overflow-hidden mb-8">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="bg-gray-50 text-gray-500 text-xs uppercase">
@@ -218,13 +268,102 @@ export default function DebugPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.imports.map((imp) => (
+                  {enrichData.imports.map((imp) => (
                     <ImportRow key={imp.id} imp={imp} />
                   ))}
                 </tbody>
               </table>
             </div>
           )}
+        </>
+      )}
+
+      {summaryData && (
+        <>
+          <h2 className="text-lg font-semibold text-gray-800 mb-3">AI Summaries</h2>
+          {/* Summary card */}
+          <div className="bg-white rounded-lg border border-gray-200 p-5 mb-6 grid grid-cols-2 sm:grid-cols-3 gap-4">
+            <div>
+              <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">
+                Total cached summaries
+              </div>
+              <div className="text-xl font-semibold text-gray-800">
+                {formatNum(summaryData.total_count)}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">
+                Estimated cost
+              </div>
+              <div className="text-xl font-semibold text-indigo-600">
+                {formatCost(summaryTotalCost)}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">
+                Avg cost/call
+              </div>
+              <div className="text-xl font-semibold text-indigo-600">
+                {formatCost(summaryAvgCost)}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">
+                Total input tokens
+              </div>
+              <div className="text-xl font-semibold text-gray-800">
+                {formatNum(summaryData.total_input_tokens)}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">
+                Total output tokens
+              </div>
+              <div className="text-xl font-semibold text-gray-800">
+                {formatNum(summaryData.total_output_tokens)}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">Total tokens</div>
+              <div className="text-xl font-semibold text-gray-800">
+                {formatNum(summaryData.total_input_tokens + summaryData.total_output_tokens)}
+              </div>
+            </div>
+            <div className="col-span-2 sm:col-span-3 text-xs text-gray-400">
+              Pricing: claude-haiku-4-5 — $0.80/MTok input, $4.00/MTok output.
+            </div>
+          </div>
+
+          {summaryData.by_type.length === 0 ? (
+            <div className="bg-white rounded-lg border border-gray-200 p-8 text-center text-gray-500 mb-4">
+              No AI summaries recorded yet.
+            </div>
+          ) : (
+            <div className="bg-white rounded-lg border border-gray-200 overflow-hidden mb-4">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-gray-50 text-gray-500 text-xs uppercase">
+                    <th className="px-4 py-3 text-left">Type</th>
+                    <th className="px-4 py-3 text-right">Count</th>
+                    <th className="px-4 py-3 text-right">Input tokens</th>
+                    <th className="px-4 py-3 text-right">Output tokens</th>
+                    <th className="px-4 py-3 text-right">Avg input</th>
+                    <th className="px-4 py-3 text-right">Avg output</th>
+                    <th className="px-4 py-3 text-right">Cost</th>
+                    <th className="px-4 py-3 text-right">Avg cost/call</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {summaryData.by_type.map((row) => (
+                    <SummaryTypeRow key={row.period_type} row={row} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="text-xs text-gray-400 mb-8">
+            Only summaries generated after token tracking was enabled have non-zero counts.
+          </p>
         </>
       )}
     </div>

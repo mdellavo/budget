@@ -31,10 +31,18 @@ def _tool_use_block(name: str, input_data: dict) -> MagicMock:
     return block
 
 
-def _response(content: list, stop_reason: str = "tool_use") -> MagicMock:
+def _response(
+    content: list,
+    stop_reason: str = "tool_use",
+    input_tokens: int = 100,
+    output_tokens: int = 50,
+) -> MagicMock:
     resp = MagicMock()
     resp.content = content
     resp.stop_reason = stop_reason
+    resp.usage = MagicMock()
+    resp.usage.input_tokens = input_tokens
+    resp.usage.output_tokens = output_tokens
     return resp
 
 
@@ -371,12 +379,14 @@ class TestReportSummarizer:
             [_tool_use_block("write_summary", tool_input)]
         )
         mocker.patch("budget.ai.anthropic.Anthropic", return_value=mock_client)
-        result = summarizer.summarize(
+        result, in_tok, out_tok = summarizer.summarize(
             "February 2026", {"income": "3000", "expenses": "-2100"}
         )
         assert result["narrative"] == "You spent **$2,100** this month."
         assert len(result["insights"]) == 2
         assert result["recommendations"] == ["Reduce dining out."]
+        assert in_tok == 100
+        assert out_tok == 50
 
     def test_summarize_raises_when_no_tool_block(self, mocker):
         summarizer = self._make_summarizer()
