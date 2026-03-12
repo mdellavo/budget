@@ -6,19 +6,29 @@ import logging
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
+import requests as _requests  # type: ignore[import-untyped]
 from sqlalchemy import func, select
+from sqlalchemy import update as sa_update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from .ai import ENRICH_BATCH_SIZE, enricher
 from .database import AsyncSessionLocal
-from .models import Tag, Transaction, transaction_tags
+from .models import (
+    SimplefinConnection,
+    SimplefinSync,
+    Tag,
+    Transaction,
+    transaction_tags,
+)
 from .query import (
+    AccountQueries,
     AiSummaryCacheQueries,
     CardHolderQueries,
     CategoryQueries,
     CsvImportQueries,
     EnrichmentBatchQueries,
     MerchantQueries,
+    SimplefinQueries,
     TransactionQueries,
 )
 
@@ -242,6 +252,9 @@ async def _run_enrichment(
                 is_refund = bool(r.get("is_refund", False))
                 is_international = bool(r.get("is_international", False))
                 payment_channel = r.get("payment_channel")
+                confidence_score = r.get("confidence_score")
+                suspicious_score = r.get("suspicious_score")
+                suspicious_reason = r.get("suspicious_reason")
                 tag_names = [
                     t.strip().lower()
                     for t in (r.get("suggested_tags") or [])
@@ -264,6 +277,9 @@ async def _run_enrichment(
                     is_refund=is_refund,
                     is_international=is_international,
                     payment_channel=payment_channel,
+                    confidence_score=confidence_score,
+                    suspicious_score=suspicious_score,
+                    suspicious_reason=suspicious_reason,
                     fingerprint=fp,
                     user_id=user_id,
                 )
@@ -279,6 +295,9 @@ async def _run_enrichment(
                         "is_international": stmt.excluded.is_international,
                         "payment_channel": stmt.excluded.payment_channel,
                         "csv_import_id": stmt.excluded.csv_import_id,
+                        "confidence_score": stmt.excluded.confidence_score,
+                        "suspicious_score": stmt.excluded.suspicious_score,
+                        "suspicious_reason": stmt.excluded.suspicious_reason,
                     },
                 ).returning(Transaction.id)
                 result = await db.execute(stmt)
@@ -472,6 +491,9 @@ async def _run_reenrichment_for_import(
                 if r.get("description"):
                     tx.description = r["description"]
                 tx.is_recurring = bool(r.get("is_recurring", False))
+                tx.confidence_score = r.get("confidence_score")
+                tx.suspicious_score = r.get("suspicious_score")
+                tx.suspicious_reason = r.get("suspicious_reason")
 
             await db.commit()
             await csq.increment_enriched(csv_import_id, len(batch_results))
@@ -537,4 +559,351 @@ def run_reenrichment_job(csv_import_id: int, user_id: int | None = None) -> None
         logger.exception(
             "run_reenrichment_job failed for csv_import_id=%d", csv_import_id
         )
+        raise
+
+
+async def _run_simplefin_sync(
+    sync_id: int, connection_id: int, user_id: int | None = None
+) -> None:
+    logger.info("SimpleFIN sync starting for sync_id=%d", sync_id)
+
+    # Fetch access URL
+    async with AsyncSessionLocal() as db:
+        conn = await db.get(SimplefinConnection, connection_id)
+        if conn is None:
+            logger.error("SimpleFIN connection %d not found", connection_id)
+            return
+        access_url = conn.access_url
+        start_date = conn.last_cursor
+
+    # Build request URL
+    accounts_url = f"{access_url}/accounts"
+    params: dict[str, str] = {}
+    if start_date is not None:
+        params["start-date"] = str(start_date)
+
+    # Redact credentials from the URL for logging (access URLs contain a token in the path)
+    try:
+        from urllib.parse import urlparse
+
+        _parsed = urlparse(accounts_url)
+        _host = _parsed.hostname or _parsed.netloc
+        _safe_url = f"{_parsed.scheme}://***@{_host}{_parsed.path}"
+    except Exception:
+        _safe_url = "<redacted>"
+    logger.info(
+        "SimpleFIN HTTP request: GET %s params=%s (sync_id=%d)",
+        _safe_url,
+        params or "(none)",
+        sync_id,
+    )
+
+    def _fetch() -> dict:
+        resp = _requests.get(accounts_url, params=params, timeout=30)
+        logger.info(
+            "SimpleFIN HTTP response: status=%d headers=%s (sync_id=%d)",
+            resp.status_code,
+            dict(resp.headers),
+            sync_id,
+        )
+        resp.raise_for_status()
+        body = resp.json()
+        logger.debug(
+            "SimpleFIN HTTP response body (sync_id=%d): %s",
+            sync_id,
+            body,
+        )
+        return body  # type: ignore[no-any-return]
+
+    try:
+        data = await asyncio.to_thread(_fetch)
+    except Exception:
+        logger.exception("SimpleFIN HTTP fetch failed for sync_id=%d", sync_id)
+        async with AsyncSessionLocal() as db:
+            await SimplefinQueries(db, user_id=user_id).mark_sync_failed(sync_id)
+            await db.commit()
+        return
+
+    sfin_accounts = data.get("accounts", [])
+    logger.info(
+        "SimpleFIN returned %d account(s) for sync_id=%d (start-date=%s)",
+        len(sfin_accounts),
+        sync_id,
+        params.get("start-date", "none"),
+    )
+
+    # Map/create local accounts and collect all transactions
+    all_transactions: list[tuple[int, dict]] = []  # (account_id, tx_dict)
+    async with AsyncSessionLocal() as db:
+        aq = AccountQueries(db, user_id=user_id)
+        for sfin_acct in sfin_accounts:
+            sfin_id = sfin_acct.get("id", "")
+            acct_name = sfin_acct.get("name", sfin_id)
+            institution = (
+                sfin_acct.get("org", {}).get("name") if sfin_acct.get("org") else None
+            )
+            account = await aq.find_or_create_for_simplefin(
+                sfin_id, acct_name, institution
+            )
+            tx_list = sfin_acct.get("transactions", [])
+            logger.info(
+                "  account %r (%s): %d transaction(s)", acct_name, sfin_id, len(tx_list)
+            )
+            for tx in tx_list:
+                all_transactions.append((account.id, tx))
+        await db.commit()
+
+    total_tx_count = len(all_transactions)
+
+    # Update sync row_count
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            sa_update(SimplefinSync)
+            .where(SimplefinSync.id == sync_id)
+            .values(row_count=total_tx_count)
+        )
+        await db.commit()
+
+    if not all_transactions:
+        async with AsyncSessionLocal() as db:
+            sfq = SimplefinQueries(db, user_id=user_id)
+            # Don't advance the cursor — SimpleFIN returned nothing for this range,
+            # so keep last_cursor unchanged to avoid skipping history on next sync.
+            # Only update last_synced_at.
+            await db.execute(
+                sa_update(SimplefinConnection)
+                .where(SimplefinConnection.id == connection_id)
+                .values(last_synced_at=datetime.utcnow())
+            )
+            await sfq.mark_sync_complete(sync_id)
+            await db.commit()
+        logger.info("SimpleFIN sync complete (no transactions) for sync_id=%d", sync_id)
+        return
+
+    # Bulk dedup: skip transactions whose external_id already exists
+    all_sfin_ids = [tx.get("id", "") for _, tx in all_transactions if tx.get("id")]
+    existing_ids: set[str] = set()
+    if all_sfin_ids:
+        async with AsyncSessionLocal() as db:
+            rows = (
+                (
+                    await db.execute(
+                        select(Transaction.external_id).where(
+                            Transaction.user_id == user_id,
+                            Transaction.external_id.in_(all_sfin_ids),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            existing_ids = set(rows)
+
+    async with AsyncSessionLocal() as db:
+        sfq = SimplefinQueries(db, user_id=user_id)
+        await sfq.set_sync_skipped(sync_id, len(existing_ids))
+        await db.commit()
+
+    new_transactions = [
+        (acct_id, tx)
+        for acct_id, tx in all_transactions
+        if tx.get("id") not in existing_ids
+    ]
+
+    # Build enrich_input list
+    enrich_input = []
+    for i, (acct_id, tx) in enumerate(new_transactions):
+        desc = tx.get("description") or tx.get("id", "")
+        amount = str(tx.get("amount", "0"))
+        posted = tx.get("posted", 0)
+        tx_date_str = (
+            datetime.utcfromtimestamp(posted).strftime("%Y-%m-%d")
+            if posted
+            else "1970-01-01"
+        )
+        enrich_input.append(
+            {"index": i, "description": desc, "amount": amount, "date": tx_date_str}
+        )
+
+    batches = [
+        enrich_input[i : i + ENRICH_BATCH_SIZE]
+        for i in range(0, len(enrich_input), ENRICH_BATCH_SIZE)
+    ]
+    sem = asyncio.Semaphore(3)
+
+    async def fetch_batch(batch: list[dict], batch_num: int) -> list[dict]:
+        for attempt in range(1, 4):
+            async with sem:
+                try:
+                    results, _in_tok, _out_tok = await asyncio.to_thread(
+                        enricher._enrich_batch, batch, batch_num
+                    )
+                    return results  # type: ignore[return-value]
+                except Exception:
+                    if attempt == 3:
+                        raise
+                    logger.warning(
+                        "SimpleFIN enrich batch %d attempt %d failed, retrying…",
+                        batch_num,
+                        attempt,
+                        exc_info=True,
+                    )
+            await asyncio.sleep(2**attempt)
+        return []
+
+    tasks = [
+        asyncio.create_task(fetch_batch(batch, i)) for i, batch in enumerate(batches)
+    ]
+
+    # Compute max posted timestamp from ALL transactions returned by SimpleFIN
+    # (including duplicates) so the cursor always advances to the most recent
+    # transaction seen, preventing future syncs from re-fetching old history.
+    max_posted = max(
+        (tx.get("posted", 0) or 0 for _, tx in all_transactions),
+        default=0,
+    )
+
+    async with AsyncSessionLocal() as db:
+        mq = MerchantQueries(db, user_id=user_id)
+        cq = CategoryQueries(db, user_id=user_id)
+        sfq = SimplefinQueries(db, user_id=user_id)
+        merchant_cache: dict[str, tuple[int, bool]] = {}
+        category_cache: dict[str, int] = {}
+        subcategory_cache: dict[tuple, int] = {}
+
+        for coro in asyncio.as_completed(tasks):
+            try:
+                batch_results = await coro
+            except Exception:
+                logger.exception(
+                    "A SimpleFIN enrich batch failed for sync_id=%d", sync_id
+                )
+                continue
+
+            for r in batch_results:
+                idx = r["index"]
+                acct_id, tx = new_transactions[idx]
+                posted_ts = tx.get("posted", 0) or 0
+                try:
+                    tx_date = (
+                        datetime.utcfromtimestamp(posted_ts).date()
+                        if posted_ts
+                        else date.today()
+                    )
+                    amount_val = Decimal(str(tx.get("amount", "0")))
+                except (ValueError, InvalidOperation) as e:
+                    logger.warning("SimpleFIN tx parse error: %s", e)
+                    continue
+
+                mname = r.get("merchant_name")
+                mlocation = r.get("merchant_location")
+                mwebsite = r.get("merchant_website")
+                cname = r.get("category")
+                need_want = r.get("need_want")
+                scname = r.get("subcategory")
+
+                merchant_id = None
+                if mname:
+                    merchant_id = await mq.find_or_create_for_enrichment(
+                        mname, mlocation, merchant_cache, mwebsite
+                    )
+
+                category_id = None
+                if cname:
+                    category_id = await cq.find_or_create_for_enrichment(
+                        cname, category_cache
+                    )
+
+                subcategory_id = None
+                if cname and scname:
+                    assert category_id is not None
+                    subcategory_id = await cq.find_or_create_subcategory_for_enrichment(
+                        category_id, scname, subcategory_cache, need_want
+                    )
+
+                raw_description = tx.get("description") or tx.get("id", "")
+                description = r.get("description") or raw_description
+                is_recurring = bool(r.get("is_recurring", False))
+                is_refund = bool(r.get("is_refund", False))
+                is_international = bool(r.get("is_international", False))
+                payment_channel = r.get("payment_channel")
+                confidence_score = r.get("confidence_score")
+                suspicious_score = r.get("suspicious_score")
+                suspicious_reason = r.get("suspicious_reason")
+                external_id = tx.get("id")
+
+                fp = _make_fingerprint(acct_id, tx_date, amount_val, raw_description)
+                stmt = sqlite_insert(Transaction).values(
+                    account_id=acct_id,
+                    date=tx_date,
+                    description=description,
+                    raw_description=raw_description,
+                    amount=amount_val,
+                    merchant_id=merchant_id,
+                    subcategory_id=subcategory_id,
+                    is_recurring=is_recurring,
+                    is_refund=is_refund,
+                    is_international=is_international,
+                    payment_channel=payment_channel,
+                    confidence_score=confidence_score,
+                    suspicious_score=suspicious_score,
+                    suspicious_reason=suspicious_reason,
+                    fingerprint=fp,
+                    external_id=external_id,
+                    simplefin_sync_id=sync_id,
+                    user_id=user_id,
+                )
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=["user_id", "fingerprint"],
+                    set_={
+                        "description": stmt.excluded.description,
+                        "merchant_id": stmt.excluded.merchant_id,
+                        "subcategory_id": stmt.excluded.subcategory_id,
+                        "is_recurring": stmt.excluded.is_recurring,
+                        "is_refund": stmt.excluded.is_refund,
+                        "is_international": stmt.excluded.is_international,
+                        "payment_channel": stmt.excluded.payment_channel,
+                        "confidence_score": stmt.excluded.confidence_score,
+                        "suspicious_score": stmt.excluded.suspicious_score,
+                        "suspicious_reason": stmt.excluded.suspicious_reason,
+                        "external_id": stmt.excluded.external_id,
+                        "simplefin_sync_id": stmt.excluded.simplefin_sync_id,
+                    },
+                )
+                await db.execute(stmt)
+
+            await db.commit()
+            await sfq.increment_sync_enriched(sync_id, len(batch_results))
+            await db.commit()
+
+    # Post-sync
+    if user_id is not None:
+        async with AsyncSessionLocal() as db:
+            tq = TransactionQueries(db, user_id=user_id)
+            await tq.match_transfers()
+            await db.commit()
+
+    new_cursor = max_posted if max_posted > 0 else int(datetime.utcnow().timestamp())
+    async with AsyncSessionLocal() as db:
+        sfq = SimplefinQueries(db, user_id=user_id)
+        await sfq.update_connection_cursor(connection_id, new_cursor)
+        await sfq.mark_sync_complete(sync_id)
+        await db.commit()
+
+    if user_id is not None:
+        async with AsyncSessionLocal() as db:
+            await AiSummaryCacheQueries(db, user_id=user_id).invalidate_all()
+            await db.commit()
+
+    logger.info("SimpleFIN sync complete for sync_id=%d", sync_id)
+
+
+def run_simplefin_sync_job(
+    sync_id: int, connection_id: int, user_id: int | None = None
+) -> None:
+    _setup_worker_logging()
+    try:
+        asyncio.run(_run_simplefin_sync(sync_id, connection_id, user_id))
+    except Exception:
+        logger.exception("run_simplefin_sync_job failed for sync_id=%d", sync_id)
         raise

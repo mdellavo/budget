@@ -4,9 +4,11 @@ All tests use the `client` fixture (httpx AsyncClient with ASGITransport).
 AI endpoints use `mocker` to patch module-level singletons.
 """
 
+import base64
 import io
 from datetime import date
 from decimal import Decimal
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
@@ -16,7 +18,13 @@ from sqlalchemy.pool import StaticPool
 from budget.database import Base
 from budget.jobs import _run_enrichment
 from budget.main import _classify_gap, parse_amount, parse_date
-from budget.models import Account, CsvImport, Transaction
+from budget.models import (
+    Account,
+    CsvImport,
+    SimplefinConnection,
+    SimplefinSync,
+    Transaction,
+)
 
 # ---------------------------------------------------------------------------
 # Merchants
@@ -470,6 +478,76 @@ class TestTransactions:
         item = r.json()["items"][0]
         assert item["description"] == "Starbucks Coffee"
         assert item["raw_description"] == "STARBUCKS #4821 SEATTLE WA"
+
+    async def test_list_includes_confidence_score(
+        self, client, make_account, make_transaction
+    ):
+        acct = await make_account()
+        await make_transaction(acct.id, confidence_score=85)
+        await make_transaction(acct.id, description="Unclear", confidence_score=None)
+        r = await client.get("/transactions")
+        assert r.status_code == 200
+        items = r.json()["items"]
+        assert len(items) == 2
+        scores = {item["description"]: item["confidence_score"] for item in items}
+        assert scores["Test transaction"] == 85
+        assert scores["Unclear"] is None
+
+    async def test_list_filter_low_confidence(
+        self, client, make_account, make_transaction
+    ):
+        acct = await make_account()
+        await make_transaction(
+            acct.id, description="High confidence", confidence_score=90
+        )
+        await make_transaction(
+            acct.id, description="Low confidence", confidence_score=45
+        )
+        await make_transaction(acct.id, description="No score", confidence_score=None)
+        r = await client.get("/transactions", params={"low_confidence": "true"})
+        assert r.status_code == 200
+        items = r.json()["items"]
+        assert len(items) == 1
+        assert items[0]["description"] == "Low confidence"
+        assert items[0]["confidence_score"] == 45
+
+    async def test_list_includes_suspicious_fields(
+        self, client, make_account, make_transaction
+    ):
+        acct = await make_account()
+        await make_transaction(
+            acct.id,
+            description="Suspicious ATM",
+            suspicious_score=70,
+            suspicious_reason="Large round-number ATM withdrawal",
+        )
+        await make_transaction(
+            acct.id, description="Normal purchase", suspicious_score=None
+        )
+        r = await client.get("/transactions")
+        assert r.status_code == 200
+        items = r.json()["items"]
+        assert len(items) == 2
+        scores = {item["description"]: item for item in items}
+        assert scores["Suspicious ATM"]["suspicious_score"] == 70
+        assert (
+            scores["Suspicious ATM"]["suspicious_reason"]
+            == "Large round-number ATM withdrawal"
+        )
+        assert scores["Normal purchase"]["suspicious_score"] is None
+        assert scores["Normal purchase"]["suspicious_reason"] is None
+
+    async def test_list_filter_suspicious(self, client, make_account, make_transaction):
+        acct = await make_account()
+        await make_transaction(acct.id, description="Safe", suspicious_score=10)
+        await make_transaction(acct.id, description="Flagged", suspicious_score=60)
+        await make_transaction(acct.id, description="No score", suspicious_score=None)
+        r = await client.get("/transactions", params={"suspicious": "true"})
+        assert r.status_code == 200
+        items = r.json()["items"]
+        assert len(items) == 1
+        assert items[0]["description"] == "Flagged"
+        assert items[0]["suspicious_score"] == 60
 
     async def test_list_filter_date_range(self, client, make_account, make_transaction):
         acct = await make_account()
@@ -3511,3 +3589,164 @@ class TestMixedCategoryMerchants:
             "account",
         ):
             assert field in tx
+
+
+# ---------------------------------------------------------------------------
+# SimpleFIN Routes
+# ---------------------------------------------------------------------------
+
+
+class TestSimplefinRoutes:
+    def _make_token(self, url: str) -> str:
+        return base64.b64encode(url.encode()).decode()
+
+    async def test_connect_decodes_token_and_stores(self, client, mocker):
+        access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
+        mocker.patch(
+            "budget.main.asyncio.to_thread",
+            new=AsyncMock(return_value=access_url),
+        )
+        token = self._make_token("https://claim.example.com/claim/TOKEN")
+        r = await client.post("/simplefin/connect", json={"setup_token": token})
+        assert r.status_code == 200
+        assert r.json()["connected"] is True
+
+    async def test_connect_invalid_base64_rejected(self, client):
+        r = await client.post(
+            "/simplefin/connect", json={"setup_token": "!!!not-valid-base64!!!"}
+        )
+        assert r.status_code == 400
+
+    async def test_connect_claim_failure_returns_502(self, client, mocker):
+        mocker.patch(
+            "budget.main.asyncio.to_thread",
+            new=AsyncMock(side_effect=Exception("connection refused")),
+        )
+        token = self._make_token("https://claim.example.com/claim/TOKEN")
+        r = await client.post("/simplefin/connect", json={"setup_token": token})
+        assert r.status_code == 502
+
+    async def test_get_connection_when_none(self, client):
+        r = await client.get("/simplefin/connection")
+        assert r.status_code == 200
+        assert r.json()["connected"] is False
+
+    async def test_get_connection_when_exists(self, client, mocker):
+        access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
+        mocker.patch(
+            "budget.main.asyncio.to_thread",
+            new=AsyncMock(return_value=access_url),
+        )
+        token = self._make_token("https://claim.example.com/claim/TOKEN")
+        await client.post("/simplefin/connect", json={"setup_token": token})
+
+        r = await client.get("/simplefin/connection")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["connected"] is True
+        assert "created_at" in data
+        assert "last_synced_at" in data
+
+    async def test_delete_connection_success(self, client, mocker):
+        access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
+        mocker.patch(
+            "budget.main.asyncio.to_thread",
+            new=AsyncMock(return_value=access_url),
+        )
+        token = self._make_token("https://claim.example.com/claim/TOKEN")
+        await client.post("/simplefin/connect", json={"setup_token": token})
+
+        r = await client.delete("/simplefin/connection")
+        assert r.status_code == 204
+
+    async def test_delete_connection_not_found(self, client):
+        r = await client.delete("/simplefin/connection")
+        assert r.status_code == 404
+
+    async def test_sync_no_connection_returns_400(self, client, mocker):
+        mocker.patch("budget.main._enrichment_queue.enqueue")
+        r = await client.post("/simplefin/sync")
+        assert r.status_code == 400
+
+    async def test_sync_creates_sync_record_and_enqueues(self, client, mocker):
+        access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
+        mocker.patch(
+            "budget.main.asyncio.to_thread",
+            new=AsyncMock(return_value=access_url),
+        )
+        token = self._make_token("https://claim.example.com/claim/TOKEN")
+        await client.post("/simplefin/connect", json={"setup_token": token})
+
+        mock_enqueue = mocker.patch("budget.main._enrichment_queue.enqueue")
+        r = await client.post("/simplefin/sync")
+        assert r.status_code == 200
+        data = r.json()
+        assert "sync_id" in data
+        assert data["status"] == "processing"
+        mock_enqueue.assert_called_once()
+
+    async def test_sync_progress_not_found(self, client):
+        r = await client.get("/simplefin/sync/999/progress")
+        assert r.status_code == 404
+
+    async def test_sync_progress_returns_fields(self, client, db_session, mocker):
+        # Seed connection and sync directly
+        conn = SimplefinConnection(
+            user_id=1,
+            access_url="https://example.com/v1/TOKEN",
+        )
+        db_session.add(conn)
+        await db_session.flush()
+        sync = SimplefinSync(
+            user_id=1,
+            connection_id=conn.id,
+            row_count=10,
+            status="in-progress",
+        )
+        db_session.add(sync)
+        await db_session.commit()
+
+        r = await client.get(f"/simplefin/sync/{sync.id}/progress")
+        assert r.status_code == 200
+        data = r.json()
+        for field in (
+            "sync_id",
+            "status",
+            "row_count",
+            "enriched_rows",
+            "skipped_duplicates",
+        ):
+            assert field in data
+        assert data["status"] == "in-progress"
+        assert data["row_count"] == 10
+
+    async def test_list_syncs_empty(self, client):
+        r = await client.get("/simplefin/syncs")
+        assert r.status_code == 200
+        assert r.json()["items"] == []
+
+    async def test_list_syncs_returns_data(self, client, db_session):
+        conn = SimplefinConnection(
+            user_id=1,
+            access_url="https://example.com/v1/TOKEN",
+        )
+        db_session.add(conn)
+        await db_session.flush()
+        sync = SimplefinSync(
+            user_id=1,
+            connection_id=conn.id,
+            row_count=5,
+            status="complete",
+        )
+        db_session.add(sync)
+        await db_session.commit()
+
+        r = await client.get("/simplefin/syncs")
+        assert r.status_code == 200
+        items = r.json()["items"]
+        assert len(items) == 1
+        item = items[0]
+        assert item["row_count"] == 5
+        assert item["status"] == "complete"
+        for field in ("id", "synced_at", "enriched_rows", "skipped_duplicates"):
+            assert field in item

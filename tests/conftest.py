@@ -165,6 +165,9 @@ async def make_transaction(db_session):
         csv_import_id=None,
         raw_description=None,
         cardholder_id=None,
+        confidence_score=None,
+        suspicious_score=None,
+        suspicious_reason=None,
     ):
         if txn_date is None:
             txn_date = date(2024, 1, 15)
@@ -183,6 +186,9 @@ async def make_transaction(db_session):
             payment_channel=payment_channel,
             csv_import_id=csv_import_id,
             cardholder_id=cardholder_id,
+            confidence_score=confidence_score,
+            suspicious_score=suspicious_score,
+            suspicious_reason=suspicious_reason,
         )
         db_session.add(tx)
         await db_session.flush()

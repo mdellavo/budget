@@ -90,7 +90,12 @@ detector = ColumnDetector()
 
 ENRICHMENT_SYSTEM = """\
 You are a personal finance assistant. Enrich each bank transaction: identify merchant, category, \
-subcategory, and all required fields.
+subcategory, and all required fields. Also rate your confidence (0–100) in the overall enrichment \
+based on how clear and unambiguous the description, amount, and merchant are. \
+Also rate how suspicious the transaction looks from a fraud or anomaly perspective \
+(suspicious_score 0–100; 0=completely normal, ≥50=worth reviewing). Set \
+suspicious_reason to a short 1-sentence explanation when suspicious_score > 20, \
+otherwise null.
 
 Bank descriptions are typically uppercased and may include store numbers, location codes, or \
 reference IDs.
@@ -154,6 +159,10 @@ Field rules:
   Lean toward "need" when ambiguous.
 - Positive amounts=income/credits; negative=expenses.
 - subcategory must be one of the values listed under the chosen category.
+- suspicious_score: 0 for normal everyday purchases. Raise for: large round-number ATM \
+  withdrawals, international charges, wire transfers, P2P to unknown people, unrecognized \
+  merchants with no web presence, micro-transactions under $1.
+- suspicious_reason: 1 sentence, null when suspicious_score ≤ 20.
 - Return a result for every transaction index — do not skip any.\
 """
 
@@ -201,6 +210,22 @@ ENRICHMENT_SCHEMA = {
                         "enum": ["need", "want"],
                         "description": "Essential (need) vs discretionary (want) at the subcategory level.",
                     },
+                    "confidence_score": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100,
+                        "description": "How confident you are in the overall enrichment (0=no idea, 100=certain). Base this on description clarity, amount context, and how unambiguous the merchant/category is.",
+                    },
+                    "suspicious_score": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100,
+                        "description": "How suspicious this transaction looks from a fraud or anomaly perspective (0=normal, 100=highly suspicious). Raise for: large round-number ATM withdrawals, international charges, wire transfers, P2P payments to unknown recipients, unrecognized merchants with generic names, micro-transactions under $1.",
+                    },
+                    "suspicious_reason": {
+                        "type": ["string", "null"],
+                        "description": 'One-sentence explanation of WHY the transaction is suspicious. null when suspicious_score is 0 or very low. Example: "Large round-number ATM withdrawal", "International P2P transfer to unknown recipient".',
+                    },
                 },
                 "required": [
                     "index",
@@ -217,6 +242,9 @@ ENRICHMENT_SCHEMA = {
                     "subcategory",
                     "card_number",
                     "need_want",
+                    "confidence_score",
+                    "suspicious_score",
+                    "suspicious_reason",
                 ],
             },
         }

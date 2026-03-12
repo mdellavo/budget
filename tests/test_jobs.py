@@ -87,6 +87,9 @@ class TestRunEnrichmentJob:
                         "category": None,
                         "subcategory": None,
                         "is_recurring": False,
+                        "confidence_score": 72,
+                        "suspicious_score": 0,
+                        "suspicious_reason": None,
                     }
                 ],
                 0,
@@ -125,6 +128,8 @@ class TestRunEnrichmentJob:
         txs = asyncio.run(_verify())
         assert len(txs) == 1
         assert txs[0].description == "Starbucks Coffee"
+        assert txs[0].confidence_score == 72
+        assert txs[0].suspicious_score == 0
 
         asyncio.run(eng.dispose())
 
@@ -134,3 +139,287 @@ class TestRunReenrichmentJob:
         mock = mocker.patch("budget.jobs._run_reenrichment_for_import", new=AsyncMock())
         run_reenrichment_job(csv_import_id=5, user_id=2)
         mock.assert_awaited_once_with(5, 2)
+
+
+class TestRunSimplefinSyncJob:
+    async def _setup_db(self):
+        eng = create_async_engine(
+            "sqlite+aiosqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        async with eng.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        return eng
+
+    def test_run_simplefin_sync_job_calls_async(self, mocker):
+        from budget.jobs import run_simplefin_sync_job
+
+        mock = mocker.patch("budget.jobs._run_simplefin_sync", new=AsyncMock())
+        run_simplefin_sync_job(sync_id=1, connection_id=2, user_id=1)
+        mock.assert_awaited_once_with(1, 2, 1)
+
+    def test_run_simplefin_sync_end_to_end(self, mocker):
+        import asyncio
+
+        from budget.jobs import run_simplefin_sync_job
+        from budget.models import SimplefinConnection, SimplefinSync
+
+        eng = asyncio.run(self._setup_db())
+        factory = async_sessionmaker(
+            bind=eng, class_=AsyncSession, expire_on_commit=False
+        )
+
+        async def _seed():
+            async with factory() as session:
+                acct = Account(name="Test Checking", user_id=1)
+                session.add(acct)
+                await session.flush()
+                conn = SimplefinConnection(
+                    user_id=1,
+                    access_url="https://user:pass@bridge.example.com/v1/TOKEN",
+                )
+                session.add(conn)
+                await session.flush()
+                sync = SimplefinSync(
+                    user_id=1,
+                    connection_id=conn.id,
+                    row_count=0,
+                    status="in-progress",
+                )
+                session.add(sync)
+                await session.commit()
+                return conn.id, sync.id
+
+        conn_id, sync_id = asyncio.run(_seed())
+
+        mocker.patch("budget.jobs.AsyncSessionLocal", factory)
+        mocker.patch(
+            "budget.jobs._requests.get",
+            return_value=_MockResponse(
+                {
+                    "accounts": [
+                        {
+                            "id": "sfin-acct-1",
+                            "name": "Test Checking",
+                            "org": {"name": "Big Bank"},
+                            "transactions": [
+                                {
+                                    "id": "tx-001",
+                                    "description": "Coffee Shop",
+                                    "amount": "-5.50",
+                                    "posted": 1700000000,
+                                },
+                                {
+                                    "id": "tx-002",
+                                    "description": "Grocery Store",
+                                    "amount": "-42.00",
+                                    "posted": 1700086400,
+                                },
+                            ],
+                        }
+                    ]
+                }
+            ),
+        )
+        mocker.patch(
+            "budget.jobs.enricher._enrich_batch",
+            return_value=(
+                [
+                    {
+                        "index": 0,
+                        "description": "Coffee Shop",
+                        "merchant_name": None,
+                        "merchant_location": None,
+                        "category": None,
+                        "subcategory": None,
+                        "is_recurring": False,
+                        "confidence_score": 90,
+                        "suspicious_score": 0,
+                        "suspicious_reason": None,
+                    },
+                    {
+                        "index": 1,
+                        "description": "Grocery Store",
+                        "merchant_name": None,
+                        "merchant_location": None,
+                        "category": None,
+                        "subcategory": None,
+                        "is_recurring": False,
+                        "confidence_score": 45,
+                        "suspicious_score": 0,
+                        "suspicious_reason": None,
+                    },
+                ],
+                0,
+                0,
+            ),
+        )
+
+        run_simplefin_sync_job(sync_id=sync_id, connection_id=conn_id, user_id=1)
+
+        async def _verify():
+            async with factory() as session:
+                txs = (
+                    (
+                        await session.execute(
+                            select(Transaction).where(Transaction.user_id == 1)
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                sync = await session.get(SimplefinSync, sync_id)
+                return txs, sync
+
+        txs, sync = asyncio.run(_verify())
+        assert len(txs) == 2
+        external_ids = {t.external_id for t in txs}
+        assert "tx-001" in external_ids
+        assert "tx-002" in external_ids
+        assert sync.status == "complete"
+        scores = {t.external_id: t.confidence_score for t in txs}
+        assert scores["tx-001"] == 90
+        assert scores["tx-002"] == 45
+        susp_scores = {t.external_id: t.suspicious_score for t in txs}
+        assert susp_scores["tx-001"] == 0
+
+        asyncio.run(eng.dispose())
+
+    def test_run_simplefin_sync_deduplication(self, mocker):
+        import asyncio
+
+        from budget.jobs import run_simplefin_sync_job
+        from budget.models import SimplefinConnection, SimplefinSync
+
+        eng = asyncio.run(self._setup_db())
+        factory = async_sessionmaker(
+            bind=eng, class_=AsyncSession, expire_on_commit=False
+        )
+
+        async def _seed():
+            from datetime import date as _date
+            from decimal import Decimal
+
+            async with factory() as session:
+                acct = Account(name="My Bank", user_id=1)
+                session.add(acct)
+                await session.flush()
+                conn = SimplefinConnection(
+                    user_id=1,
+                    access_url="https://user:pass@bridge.example.com/v1/TOKEN",
+                )
+                session.add(conn)
+                await session.flush()
+                # Pre-existing transaction with external_id = "tx-old"
+                existing_tx = Transaction(
+                    user_id=1,
+                    account_id=acct.id,
+                    date=_date(2024, 1, 10),
+                    description="Old Transaction",
+                    amount=Decimal("-10.00"),
+                    external_id="tx-old",
+                )
+                session.add(existing_tx)
+                sync = SimplefinSync(
+                    user_id=1,
+                    connection_id=conn.id,
+                    row_count=0,
+                    status="in-progress",
+                )
+                session.add(sync)
+                await session.commit()
+                return conn.id, sync.id, acct.id
+
+        conn_id, sync_id, acct_id = asyncio.run(_seed())
+
+        mocker.patch("budget.jobs.AsyncSessionLocal", factory)
+        mocker.patch(
+            "budget.jobs._requests.get",
+            return_value=_MockResponse(
+                {
+                    "accounts": [
+                        {
+                            "id": "sfin-acct-1",
+                            "name": "My Bank",
+                            "org": None,
+                            "transactions": [
+                                {
+                                    "id": "tx-old",  # duplicate — already in DB
+                                    "description": "Old Transaction",
+                                    "amount": "-10.00",
+                                    "posted": 1704844800,
+                                },
+                                {
+                                    "id": "tx-new",  # new transaction
+                                    "description": "New Transaction",
+                                    "amount": "-20.00",
+                                    "posted": 1704931200,
+                                },
+                            ],
+                        }
+                    ]
+                }
+            ),
+        )
+        mocker.patch(
+            "budget.jobs.enricher._enrich_batch",
+            return_value=(
+                [
+                    {
+                        "index": 0,
+                        "description": "New Transaction",
+                        "merchant_name": None,
+                        "merchant_location": None,
+                        "category": None,
+                        "subcategory": None,
+                        "is_recurring": False,
+                    }
+                ],
+                0,
+                0,
+            ),
+        )
+
+        run_simplefin_sync_job(sync_id=sync_id, connection_id=conn_id, user_id=1)
+
+        async def _verify():
+            async with factory() as session:
+                txs = (
+                    (
+                        await session.execute(
+                            select(Transaction).where(
+                                Transaction.user_id == 1,
+                                Transaction.external_id.isnot(None),
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                sync = await session.get(SimplefinSync, sync_id)
+                return txs, sync
+
+        txs, sync = asyncio.run(_verify())
+        # Only the new transaction was created; the old one was skipped
+        new_ids = {t.external_id for t in txs}
+        assert "tx-new" in new_ids
+        assert sync.skipped_duplicates == 1
+        assert sync.status == "complete"
+
+        asyncio.run(eng.dispose())
+
+
+class _MockResponse:
+    """Minimal requests.Response stand-in for SimpleFIN tests."""
+
+    def __init__(self, data: dict):
+        self._data = data
+        self.status_code = 200
+        self.headers = {"content-type": "application/json"}
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self._data

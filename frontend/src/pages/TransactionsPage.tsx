@@ -69,6 +69,8 @@ const EMPTY_FILTERS = {
   uncategorized: "",
   cardholder: "",
   tag: "",
+  low_confidence: "",
+  suspicious: "",
 };
 
 type FormFilters = typeof EMPTY_FILTERS;
@@ -83,6 +85,8 @@ const ADVANCED_KEYS = [
   "is_international",
   "payment_channel",
   "uncategorized",
+  "low_confidence",
+  "suspicious",
 ] as const;
 
 function filtersFromParams(p: URLSearchParams): FormFilters {
@@ -104,6 +108,8 @@ function filtersFromParams(p: URLSearchParams): FormFilters {
     uncategorized: p.get("uncategorized") ?? "",
     cardholder: p.get("cardholder") ?? "",
     tag: p.get("tag") ?? "",
+    low_confidence: p.get("low_confidence") ?? "",
+    suspicious: p.get("suspicious") ?? "",
   };
 }
 
@@ -126,6 +132,8 @@ function buildParams(f: FormFilters, sb: SortKey, sd: "asc" | "desc"): URLSearch
   if (f.uncategorized) p.set("uncategorized", f.uncategorized);
   if (f.cardholder) p.set("cardholder", f.cardholder);
   if (f.tag) p.set("tag", f.tag);
+  if (f.low_confidence) p.set("low_confidence", f.low_confidence);
+  if (f.suspicious) p.set("suspicious", f.suspicious);
   if (sb !== "date") p.set("sort_by", sb);
   if (sd !== "desc") p.set("sort_dir", sd);
   return p;
@@ -153,6 +161,8 @@ function toApiFilters(f: FormFilters): TransactionFilters {
   if (f.uncategorized === "true") out.uncategorized = true;
   if (f.cardholder) out.cardholder = f.cardholder;
   if (f.tag) out.tag = f.tag;
+  if (f.low_confidence === "true") out.low_confidence = true;
+  if (f.suspicious === "true") out.suspicious = true;
   return out;
 }
 
@@ -769,6 +779,35 @@ function TransactionDetailModal({ tx, onClose, onEdit }: TransactionDetailModalP
               <span className="font-mono text-xs text-gray-600">{tx.payment_channel}</span>
             </Row>
           )}
+          {tx.confidence_score !== null && tx.confidence_score !== undefined && (
+            <Row label="Confidence">
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium ${
+                  tx.confidence_score < 60
+                    ? "bg-amber-50 text-amber-700"
+                    : tx.confidence_score < 80
+                      ? "bg-yellow-50 text-yellow-700"
+                      : "bg-green-50 text-green-700"
+                }`}
+              >
+                {tx.confidence_score}/100
+              </span>
+            </Row>
+          )}
+          {tx.suspicious_score !== null &&
+            tx.suspicious_score !== undefined &&
+            tx.suspicious_score >= 50 && (
+              <Row label="Suspicious">
+                <div className="flex flex-col gap-0.5">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-red-50 text-red-700">
+                    {tx.suspicious_score}/100
+                  </span>
+                  {tx.suspicious_reason && (
+                    <span className="text-xs text-red-600">{tx.suspicious_reason}</span>
+                  )}
+                </div>
+              </Row>
+            )}
           <Row label="ID">
             <span className="font-mono text-gray-400 text-xs">{tx.id}</span>
           </Row>
@@ -1664,6 +1703,28 @@ export default function TransactionsPage() {
                 <option value="true">Uncategorized only</option>
               </select>
             </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-gray-500 font-medium">Confidence</label>
+              <select
+                value={filters.low_confidence}
+                onChange={(e) => setField("low_confidence", e.target.value)}
+                className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="">All</option>
+                <option value="true">Low confidence only (&lt;60)</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-gray-500 font-medium">Suspicious</label>
+              <select
+                value={filters.suspicious}
+                onChange={(e) => setField("suspicious", e.target.value)}
+                className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="">All</option>
+                <option value="true">Suspicious only (≥50)</option>
+              </select>
+            </div>
           </div>
         )}
 
@@ -1835,6 +1896,26 @@ export default function TransactionsPage() {
                     <td className="px-4 py-2 whitespace-nowrap text-gray-600">{row.date}</td>
                     <td className="px-4 py-2 text-gray-800 max-w-[10rem] truncate">
                       {row.description}
+                      {row.confidence_score !== null &&
+                        row.confidence_score !== undefined &&
+                        row.confidence_score < 60 && (
+                          <span
+                            className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-amber-50 text-amber-600"
+                            title={`Low confidence (${row.confidence_score})`}
+                          >
+                            ?
+                          </span>
+                        )}
+                      {row.suspicious_score !== null &&
+                        row.suspicious_score !== undefined &&
+                        row.suspicious_score >= 50 && (
+                          <span
+                            className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-red-50 text-red-600"
+                            title={row.suspicious_reason ?? `Suspicious (${row.suspicious_score})`}
+                          >
+                            ⚠
+                          </span>
+                        )}
                       {row.is_recurring && (
                         <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-indigo-50 text-indigo-600">
                           recurring

@@ -24,6 +24,9 @@ import TagsPage from "./pages/TagsPage";
 import TransfersPage from "./pages/TransfersPage";
 import DebugPage from "./pages/DebugPage";
 import MixedCategoriesPage from "./pages/MixedCategoriesPage";
+import SimplefinPage from "./pages/SimplefinPage";
+import LowConfidencePage from "./pages/LowConfidencePage";
+import SuspiciousPage from "./pages/SuspiciousPage";
 
 export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -89,6 +92,9 @@ export default function App() {
                       <Route path="/tags" element={<TagsPage />} />
                       <Route path="/transfers" element={<TransfersPage />} />
                       <Route path="/merchants/mixed-categories" element={<MixedCategoriesPage />} />
+                      <Route path="/simplefin" element={<SimplefinPage />} />
+                      <Route path="/low-confidence" element={<LowConfidencePage />} />
+                      <Route path="/suspicious" element={<SuspiciousPage />} />
                       <Route path="/debug" element={<DebugPage />} />
                       <Route path="/help" element={<HelpPage />} />
                     </Routes>

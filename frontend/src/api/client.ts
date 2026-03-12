@@ -21,6 +21,10 @@ import type {
   OverviewData,
   RecurringData,
   ReportSummary,
+  SimplefinAccountsResponse,
+  SimplefinConnectionStatus,
+  SimplefinSyncProgress,
+  SimplefinSyncsResponse,
   TagItem,
   TransactionHistogramResponse,
   TransactionItem,
@@ -127,6 +131,8 @@ export interface TransactionFilters {
   uncategorized?: boolean;
   cardholder?: string;
   tag?: string;
+  low_confidence?: boolean;
+  suspicious?: boolean;
   after?: number;
   limit?: number;
   sort_by?: "date" | "amount" | "description" | "merchant" | "category" | "account";
@@ -795,5 +801,67 @@ export async function getAiSummaryDebug(): Promise<AiSummaryDebugResponse> {
 export async function getMixedCategoryMerchants(): Promise<MixedCategoryResponse> {
   return handleResponse<MixedCategoryResponse>(
     await fetch(`${BASE}/merchants/mixed-categories`, { headers: authHeaders() })
+  );
+}
+
+export async function getSimplefinConnection(): Promise<SimplefinConnectionStatus> {
+  return handleResponse<SimplefinConnectionStatus>(
+    await fetch(`${BASE}/simplefin/connection`, { headers: authHeaders() })
+  );
+}
+
+export async function connectSimplefin(setup_token: string): Promise<{ connected: boolean }> {
+  return handleResponse<{ connected: boolean }>(
+    await fetch(`${BASE}/simplefin/connect`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ setup_token }),
+    })
+  );
+}
+
+export async function disconnectSimplefin(): Promise<void> {
+  const res = await fetch(`${BASE}/simplefin/connection`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  });
+  if (res.status === 401) {
+    handle401();
+    throw new ApiResponseError(401, "Unauthorized");
+  }
+  if (!res.ok && res.status !== 204) {
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      detail = body.detail ?? detail;
+    } catch {} // eslint-disable-line no-empty
+    throw new ApiResponseError(res.status, detail);
+  }
+}
+
+export async function triggerSimplefinSync(): Promise<{ sync_id: number; status: string }> {
+  return handleResponse<{ sync_id: number; status: string }>(
+    await fetch(`${BASE}/simplefin/sync`, {
+      method: "POST",
+      headers: authHeaders(),
+    })
+  );
+}
+
+export async function getSimplefinSyncProgress(sync_id: number): Promise<SimplefinSyncProgress> {
+  return handleResponse<SimplefinSyncProgress>(
+    await fetch(`${BASE}/simplefin/sync/${sync_id}/progress`, { headers: authHeaders() })
+  );
+}
+
+export async function listSimplefinSyncs(): Promise<SimplefinSyncsResponse> {
+  return handleResponse<SimplefinSyncsResponse>(
+    await fetch(`${BASE}/simplefin/syncs`, { headers: authHeaders() })
+  );
+}
+
+export async function listSimplefinAccounts(): Promise<SimplefinAccountsResponse> {
+  return handleResponse<SimplefinAccountsResponse>(
+    await fetch(`${BASE}/simplefin/accounts`, { headers: authHeaders() })
   );
 }

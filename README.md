@@ -10,6 +10,14 @@ A personal finance app that imports bank/credit card CSVs, auto-categorizes tran
 
 ## Features
 
+### SimpleFIN Integration
+- Connect your bank accounts via [SimpleFIN Bridge](https://beta-bridge.simplefin.org) — paste a one-time Setup Token and the app claims an Access URL automatically
+- **Sync Now** fetches the latest transactions from all connected accounts; subsequent syncs are incremental (cursor-based) so only new transactions are imported
+- Fetched transactions go through the same AI enrichment pipeline as CSV imports (merchant, category, recurring detection)
+- **Deduplication** — each SimpleFIN transaction has a stable `id`; re-syncing the same date range never creates duplicates
+- Sync history table shows date, status, transactions imported, and duplicates skipped
+- Linked accounts table maps SimpleFIN account IDs to local accounts
+
 ### Importing
 - CSV import with automatic column detection — Claude maps your CSV columns to date, description, and amount
 - Choose the account name, institution, and account type at import time
@@ -23,6 +31,10 @@ A personal finance app that imports bank/credit card CSVs, auto-categorizes tran
 
 ### Transactions
 - Paginated transaction list with sort and filter (date, amount, merchant, category, account, cardholder, tag, recurring, uncategorized)
+- **Confidence indicator** — a small amber `?` badge on low-confidence enrichments (score < 60/100) flags transactions where Claude was uncertain about the merchant or category
+- **Suspicious activity detection** — Claude scores each transaction 0–100 for anomaly risk; a ⚠ badge appears on anything ≥ 50 with a one-sentence explanation; filterable in the Advanced panel
+- **Low Confidence Review page** — dedicated report listing all transactions with confidence score < 60, sorted worst-first; select rows and click Re-enrich to get fresh classifications
+- **Suspicious Transactions page** — dedicated report listing all transactions with suspicion score ≥ 50, sorted highest-first, with Claude's reason for each flag
 - Filter bar with autocomplete for merchant, category, subcategory, account, cardholder, and tag fields
 - Natural-language search — type a plain-English query (e.g. "coffee shops last month") and Claude translates it to filter parameters
 - Click any row to view and edit transaction details inline: merchant, category, subcategory, description, notes, cardholder

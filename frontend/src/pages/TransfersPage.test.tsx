@@ -30,6 +30,9 @@ function makeTransfer(overrides: Partial<TransactionItem> = {}): TransactionItem
     card_number: null,
     tags: [],
     linked_transaction_id: null,
+    confidence_score: null,
+    suspicious_score: null,
+    suspicious_reason: null,
     ...overrides,
   };
 }

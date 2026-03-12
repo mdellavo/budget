@@ -1,0 +1,137 @@
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { http, HttpResponse } from "msw";
+import { server } from "../mocks/server";
+import SimplefinPage from "./SimplefinPage";
+
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <SimplefinPage />
+    </MemoryRouter>
+  );
+}
+
+describe("SimplefinPage", () => {
+  it("shows setup instructions when disconnected", async () => {
+    renderPage();
+    await screen.findByText("SimpleFIN");
+    expect(screen.getByText(/Visit/)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Paste Setup Token…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Connect" })).toBeInTheDocument();
+  });
+
+  it("shows connection info and sync button when connected", async () => {
+    server.use(
+      http.get("/api/simplefin/connection", () =>
+        HttpResponse.json({
+          connected: true,
+          created_at: "2026-03-01T10:00:00",
+          last_synced_at: "2026-03-02T12:00:00",
+        })
+      )
+    );
+    renderPage();
+    await screen.findByText("Connected");
+    expect(screen.getByRole("button", { name: "Sync Now" })).toBeInTheDocument();
+    expect(screen.getByText(/Last synced/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeInTheDocument();
+  });
+
+  it("submitting token calls POST /simplefin/connect", async () => {
+    let called = false;
+    server.use(
+      http.post("/api/simplefin/connect", async () => {
+        called = true;
+        return HttpResponse.json({ connected: true });
+      })
+      // leave GET /simplefin/connection returning { connected: false } (default)
+    );
+    renderPage();
+    await screen.findByPlaceholderText("Paste Setup Token…");
+    await userEvent.type(screen.getByPlaceholderText("Paste Setup Token…"), "mytoken");
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(called).toBe(true));
+  });
+
+  it("sync button calls POST /simplefin/sync and shows progress bar", async () => {
+    server.use(
+      http.get("/api/simplefin/connection", () =>
+        HttpResponse.json({
+          connected: true,
+          created_at: "2026-03-01T10:00:00",
+          last_synced_at: null,
+        })
+      ),
+      http.post("/api/simplefin/sync", () =>
+        HttpResponse.json({ sync_id: 42, status: "processing" })
+      ),
+      http.get("/api/simplefin/sync/:id/progress", () =>
+        HttpResponse.json({
+          sync_id: 42,
+          row_count: 10,
+          enriched_rows: 5,
+          skipped_duplicates: 2,
+          status: "in-progress",
+          complete: false,
+        })
+      )
+    );
+    renderPage();
+    await screen.findByRole("button", { name: "Sync Now" });
+    await userEvent.click(screen.getByRole("button", { name: "Sync Now" }));
+    await screen.findByText("Sync Progress");
+  });
+
+  it("disconnect button calls DELETE /simplefin/connection", async () => {
+    let deleteCalled = false;
+    server.use(
+      http.get("/api/simplefin/connection", () =>
+        HttpResponse.json({
+          connected: true,
+          created_at: "2026-03-01T10:00:00",
+          last_synced_at: null,
+        })
+      ),
+      http.delete("/api/simplefin/connection", () => {
+        deleteCalled = true;
+        return new HttpResponse(null, { status: 204 });
+      })
+    );
+
+    // Mock window.confirm
+    vi.stubGlobal("confirm", () => true);
+
+    renderPage();
+    await screen.findByRole("button", { name: "Disconnect" });
+    await userEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    await waitFor(() => expect(deleteCalled).toBe(true));
+
+    vi.unstubAllGlobals();
+  });
+
+  it("shows sync history table when syncs exist", async () => {
+    server.use(
+      http.get("/api/simplefin/syncs", () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: 1,
+              synced_at: "2026-03-05T10:00:00",
+              row_count: 20,
+              enriched_rows: 18,
+              skipped_duplicates: 2,
+              status: "complete",
+            },
+          ],
+        })
+      )
+    );
+    renderPage();
+    await screen.findByText("complete");
+    expect(screen.getByText("18")).toBeInTheDocument();
+    expect(screen.getByText("2")).toBeInTheDocument();
+  });
+});

@@ -50,6 +50,9 @@ export interface TransactionItem {
   card_number: string | null;
   tags: string[];
   linked_transaction_id: number | null;
+  confidence_score: number | null;
+  suspicious_score: number | null;
+  suspicious_reason: string | null;
 }
 
 export interface TransactionsResponse {
@@ -392,6 +395,46 @@ export interface MixedCategoryResponse {
 export interface TransactionHistogramResponse {
   granularity: "day" | "month";
   buckets: { date: string; count: number }[];
+}
+
+export interface SimplefinConnectionStatus {
+  connected: boolean;
+  created_at?: string;
+  last_synced_at?: string | null;
+}
+
+export interface SimplefinSyncItem {
+  id: number;
+  synced_at: string;
+  row_count: number;
+  enriched_rows: number;
+  skipped_duplicates: number;
+  status: "in-progress" | "complete" | "failed";
+}
+
+export interface SimplefinSyncsResponse {
+  items: SimplefinSyncItem[];
+}
+
+export interface SimplefinSyncProgress {
+  sync_id: number;
+  row_count: number;
+  enriched_rows: number;
+  skipped_duplicates: number;
+  status: "in-progress" | "complete" | "failed";
+  complete: boolean;
+}
+
+export interface SimplefinAccount {
+  sfin_id: string;
+  name: string;
+  balance: string | null;
+  local_account_id: number;
+  local_account_name: string;
+}
+
+export interface SimplefinAccountsResponse {
+  accounts: SimplefinAccount[];
 }
 
 export interface OverviewData {

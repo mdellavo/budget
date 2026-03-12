@@ -9,7 +9,13 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import select
 
-from budget.models import CsvImport, EnrichmentBatch, Merchant, Transaction
+from budget.models import (
+    CsvImport,
+    EnrichmentBatch,
+    Merchant,
+    SimplefinSync,
+    Transaction,
+)
 from budget.query import (
     AccountQueries,
     AnalyticsQueries,
@@ -18,6 +24,7 @@ from budget.query import (
     CategoryQueries,
     CsvImportQueries,
     MerchantQueries,
+    SimplefinQueries,
     TransactionQueries,
 )
 
@@ -1306,3 +1313,206 @@ class TestMatchTransfers:
         await db_session.commit()
         assert pairs1 == 1
         assert pairs2 == 0
+
+
+# ---------------------------------------------------------------------------
+# SimplefinQueries
+# ---------------------------------------------------------------------------
+
+
+class TestSimplefinQueries:
+    async def test_get_connection_none_when_empty(self, db_session):
+        sfq = SimplefinQueries(db_session, user_id=1)
+        result = await sfq.get_connection()
+        assert result is None
+
+    async def test_upsert_connection_creates_new(self, db_session):
+        sfq = SimplefinQueries(db_session, user_id=1)
+        conn = await sfq.upsert_connection(
+            "https://user:pass@bridge.example.com/v1/TOKEN"
+        )
+        await db_session.commit()
+        assert conn.id is not None
+        assert conn.access_url == "https://user:pass@bridge.example.com/v1/TOKEN"
+        assert conn.user_id == 1
+
+    async def test_upsert_connection_updates_existing(self, db_session):
+        sfq = SimplefinQueries(db_session, user_id=1)
+        conn1 = await sfq.upsert_connection("https://original.example.com/v1/OLD")
+        await db_session.commit()
+        conn2 = await sfq.upsert_connection("https://updated.example.com/v1/NEW")
+        await db_session.commit()
+        assert conn1.id == conn2.id
+        assert conn2.access_url == "https://updated.example.com/v1/NEW"
+
+    async def test_delete_connection_removes_it(self, db_session):
+        sfq = SimplefinQueries(db_session, user_id=1)
+        await sfq.upsert_connection("https://example.com/v1/TOKEN")
+        await db_session.commit()
+        deleted = await sfq.delete_connection()
+        await db_session.commit()
+        assert deleted is True
+        result = await sfq.get_connection()
+        assert result is None
+
+    async def test_delete_connection_returns_false_when_missing(self, db_session):
+        sfq = SimplefinQueries(db_session, user_id=1)
+        result = await sfq.delete_connection()
+        assert result is False
+
+    async def test_create_sync_and_get_sync(self, db_session):
+        sfq = SimplefinQueries(db_session, user_id=1)
+        conn = await sfq.upsert_connection("https://example.com/v1/TOKEN")
+        await db_session.flush()
+        sync = await sfq.create_sync(conn.id, row_count=42)
+        await db_session.commit()
+        fetched = await sfq.get_sync(sync.id)
+        assert fetched is not None
+        assert fetched.id == sync.id
+        assert fetched.row_count == 42
+        assert fetched.status == "in-progress"
+        assert fetched.enriched_rows == 0
+        assert fetched.skipped_duplicates == 0
+
+    async def test_mark_sync_complete(self, db_session):
+        sfq = SimplefinQueries(db_session, user_id=1)
+        conn = await sfq.upsert_connection("https://example.com/v1/TOKEN")
+        await db_session.flush()
+        sync = await sfq.create_sync(conn.id, row_count=5)
+        await db_session.commit()
+        await sfq.mark_sync_complete(sync.id)
+        await db_session.commit()
+        await db_session.refresh(sync)
+        assert sync.status == "complete"
+
+    async def test_mark_sync_failed(self, db_session):
+        sfq = SimplefinQueries(db_session, user_id=1)
+        conn = await sfq.upsert_connection("https://example.com/v1/TOKEN")
+        await db_session.flush()
+        sync = await sfq.create_sync(conn.id, row_count=5)
+        await db_session.commit()
+        await sfq.mark_sync_failed(sync.id)
+        await db_session.commit()
+        await db_session.refresh(sync)
+        assert sync.status == "failed"
+
+    async def test_increment_sync_enriched(self, db_session):
+        sfq = SimplefinQueries(db_session, user_id=1)
+        conn = await sfq.upsert_connection("https://example.com/v1/TOKEN")
+        await db_session.flush()
+        sync = await sfq.create_sync(conn.id, row_count=10)
+        await db_session.commit()
+        await sfq.increment_sync_enriched(sync.id, 3)
+        await db_session.commit()
+        await sfq.increment_sync_enriched(sync.id, 4)
+        await db_session.commit()
+        await db_session.refresh(sync)
+        assert sync.enriched_rows == 7
+
+    async def test_set_sync_skipped(self, db_session):
+        sfq = SimplefinQueries(db_session, user_id=1)
+        conn = await sfq.upsert_connection("https://example.com/v1/TOKEN")
+        await db_session.flush()
+        sync = await sfq.create_sync(conn.id, row_count=10)
+        await db_session.commit()
+        await sfq.set_sync_skipped(sync.id, 6)
+        await db_session.commit()
+        await db_session.refresh(sync)
+        assert sync.skipped_duplicates == 6
+
+    async def test_update_connection_cursor(self, db_session):
+        sfq = SimplefinQueries(db_session, user_id=1)
+        conn = await sfq.upsert_connection("https://example.com/v1/TOKEN")
+        await db_session.commit()
+        cursor_ts = 1700000000
+        await sfq.update_connection_cursor(conn.id, cursor_ts)
+        await db_session.commit()
+        await db_session.refresh(conn)
+        assert conn.last_cursor == cursor_ts
+        assert conn.last_synced_at is not None
+
+    async def test_list_syncs_ordered_by_most_recent(self, db_session):
+        from datetime import datetime
+
+        sfq = SimplefinQueries(db_session, user_id=1)
+        conn = await sfq.upsert_connection("https://example.com/v1/TOKEN")
+        await db_session.flush()
+        sync1 = SimplefinSync(
+            user_id=1,
+            connection_id=conn.id,
+            synced_at=datetime(2024, 1, 1),
+            row_count=1,
+            status="complete",
+        )
+        sync2 = SimplefinSync(
+            user_id=1,
+            connection_id=conn.id,
+            synced_at=datetime(2024, 3, 1),
+            row_count=2,
+            status="in-progress",
+        )
+        db_session.add(sync1)
+        db_session.add(sync2)
+        await db_session.commit()
+        syncs = await sfq.list_syncs()
+        assert len(syncs) == 2
+        # Most recent first
+        assert syncs[0].synced_at > syncs[1].synced_at
+
+
+# ---------------------------------------------------------------------------
+# AccountQueries — SimpleFIN helpers
+# ---------------------------------------------------------------------------
+
+
+class TestAccountQueriesSimplefin:
+    async def test_find_or_create_for_simplefin_creates_new(self, db_session):
+        aq = AccountQueries(db_session, user_id=1)
+        acct = await aq.find_or_create_for_simplefin(
+            "sfin-123", "My Checking", "Big Bank"
+        )
+        await db_session.commit()
+        assert acct.id is not None
+        assert acct.name == "My Checking"
+        assert acct.simplefin_account_id == "sfin-123"
+        assert acct.institution == "Big Bank"
+
+    async def test_find_or_create_for_simplefin_finds_by_sfin_id(self, db_session):
+        aq = AccountQueries(db_session, user_id=1)
+        acct1 = await aq.find_or_create_for_simplefin("sfin-abc", "Savings", None)
+        await db_session.commit()
+        acct2 = await aq.find_or_create_for_simplefin("sfin-abc", "Savings", None)
+        await db_session.commit()
+        assert acct1.id == acct2.id
+
+    async def test_find_or_create_for_simplefin_falls_back_to_name(self, db_session):
+        from budget.models import Account
+
+        # Create account with no simplefin_account_id
+        existing = Account(name="Checking", user_id=1)
+        db_session.add(existing)
+        await db_session.commit()
+
+        aq = AccountQueries(db_session, user_id=1)
+        found = await aq.find_or_create_for_simplefin("sfin-new", "Checking", None)
+        await db_session.commit()
+        # Should match the existing account by name and set its sfin id
+        assert found.id == existing.id
+        assert found.simplefin_account_id == "sfin-new"
+
+    async def test_find_or_create_for_simplefin_creates_when_no_match(self, db_session):
+        from budget.models import Account
+
+        # Existing account with a different name
+        existing = Account(name="Other Account", user_id=1)
+        db_session.add(existing)
+        await db_session.commit()
+
+        aq = AccountQueries(db_session, user_id=1)
+        new_acct = await aq.find_or_create_for_simplefin(
+            "sfin-xyz", "My New Account", "Some Bank"
+        )
+        await db_session.commit()
+        assert new_acct.id != existing.id
+        assert new_acct.name == "My New Account"
+        assert new_acct.simplefin_account_id == "sfin-xyz"

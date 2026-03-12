@@ -52,6 +52,7 @@ from .jobs import (  # noqa: F401 — re-exported so tests can still import from
     parse_date,
     run_enrichment_job,
     run_reenrichment_job,
+    run_simplefin_sync_job,
 )
 from .models import (
     Category,
@@ -71,6 +72,7 @@ from .query import (
     CategoryQueries,
     CsvImportQueries,
     MerchantQueries,
+    SimplefinQueries,
     TransactionQueries,
 )
 
@@ -1541,6 +1543,10 @@ async def get_transaction_histogram(
     uncategorized: bool | None = Query(None),
     cardholder: str | None = Query(None),
     tag: str | None = Query(None),
+    low_confidence: bool | None = Query(None),
+    suspicious: bool | None = Query(
+        None, description="true = only transactions with suspicious_score >= 50"
+    ),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -1563,6 +1569,8 @@ async def get_transaction_histogram(
         uncategorized=uncategorized,
         cardholder=cardholder,
         tag=tag,
+        low_confidence=low_confidence,
+        suspicious=suspicious,
     )
     return await txq.histogram(conditions, date_from=date_from, date_to=date_to)
 
@@ -1618,6 +1626,12 @@ async def list_transactions(
     tag: str | None = Query(
         None, description="Filter by tag name (exact, case-insensitive)"
     ),
+    low_confidence: bool | None = Query(
+        None, description="true = only transactions with confidence_score < 60"
+    ),
+    suspicious: bool | None = Query(
+        None, description="true = only transactions with suspicious_score >= 50"
+    ),
     after: int | None = Query(
         None,
         description="Cursor: last seen transaction ID (from previous response's next_cursor)",
@@ -1649,6 +1663,8 @@ async def list_transactions(
         uncategorized=uncategorized,
         cardholder=cardholder,
         tag=tag,
+        low_confidence=low_confidence,
+        suspicious=suspicious,
     )
     total_count, total_amount = await asyncio.gather(
         txq.count(conditions),
@@ -1685,6 +1701,9 @@ async def list_transactions(
                 "card_number": tx.cardholder.card_number if tx.cardholder else None,
                 "tags": [t.name for t in tx.tags],
                 "linked_transaction_id": tx.linked_transaction_id,
+                "confidence_score": tx.confidence_score,
+                "suspicious_score": tx.suspicious_score,
+                "suspicious_reason": tx.suspicious_reason,
             }
             for tx in items
         ],
@@ -1819,6 +1838,9 @@ async def update_transaction(
         "card_number": tx.cardholder.card_number if tx.cardholder else None,
         "tags": [t.name for t in tx.tags],
         "linked_transaction_id": tx.linked_transaction_id,
+        "confidence_score": tx.confidence_score,
+        "suspicious_score": tx.suspicious_score,
+        "suspicious_reason": tx.suspicious_reason,
     }
 
 
@@ -1850,6 +1872,9 @@ def _serialize_tx(tx: Transaction) -> dict:
         "card_number": tx.cardholder.card_number if tx.cardholder else None,
         "tags": [t.name for t in tx.tags],
         "linked_transaction_id": tx.linked_transaction_id,
+        "confidence_score": tx.confidence_score,
+        "suspicious_score": tx.suspicious_score,
+        "suspicious_reason": tx.suspicious_reason,
     }
 
 
@@ -1961,6 +1986,9 @@ async def re_enrich_transactions(
         tx.is_refund = bool(r.get("is_refund", False))
         tx.is_international = bool(r.get("is_international", False))
         tx.payment_channel = r.get("payment_channel")
+        tx.confidence_score = r.get("confidence_score")
+        tx.suspicious_score = r.get("suspicious_score")
+        tx.suspicious_reason = r.get("suspicious_reason")
 
         tag_names = [
             t.strip().lower() for t in (r.get("suggested_tags") or []) if t.strip()
@@ -2012,6 +2040,9 @@ async def re_enrich_transactions(
                 "cardholder_name": tx.cardholder.name if tx.cardholder else None,
                 "card_number": tx.cardholder.card_number if tx.cardholder else None,
                 "tags": [t.name for t in tx.tags],
+                "confidence_score": tx.confidence_score,
+                "suspicious_score": tx.suspicious_score,
+                "suspicious_reason": tx.suspicious_reason,
             }
             for tx in updated
         ]
@@ -2597,3 +2628,178 @@ async def debug_ai_summaries(
 
     cq = AiSummaryCacheQueries(db, current_user.id)
     return await cq.debug_summary()
+
+
+# ---------------------------------------------------------------------------
+# SimpleFIN routes
+# ---------------------------------------------------------------------------
+
+
+class SimplefinConnectRequest(BaseModel):
+    setup_token: str
+
+
+@app.post("/simplefin/connect")
+async def simplefin_connect(
+    body: SimplefinConnectRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    import base64
+
+    try:
+        claim_url = base64.b64decode(body.setup_token).decode("utf-8").strip()
+    except Exception:
+        raise HTTPException(
+            status_code=400, detail="Invalid setup token (not valid Base64)"
+        )
+
+    def _claim() -> str:
+        import requests as _req  # type: ignore[import-untyped]
+
+        resp = _req.post(claim_url, timeout=30)
+        resp.raise_for_status()
+        return resp.text.strip()
+
+    try:
+        access_url = await asyncio.to_thread(_claim)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to claim access URL: {e}")
+
+    sfq = SimplefinQueries(db, user_id=current_user.id)
+    await sfq.upsert_connection(access_url)
+    await db.commit()
+    return {"connected": True}
+
+
+@app.get("/simplefin/connection")
+async def simplefin_get_connection(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    conn = await SimplefinQueries(db, user_id=current_user.id).get_connection()
+    if conn is None:
+        return {"connected": False}
+    return {
+        "connected": True,
+        "created_at": conn.created_at.isoformat(),
+        "last_synced_at": (
+            conn.last_synced_at.isoformat() if conn.last_synced_at else None
+        ),
+    }
+
+
+@app.delete("/simplefin/connection", status_code=204)
+async def simplefin_delete_connection(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    deleted = await SimplefinQueries(db, user_id=current_user.id).delete_connection()
+    if not deleted:
+        raise HTTPException(status_code=404, detail="No SimpleFIN connection found")
+    await db.commit()
+
+
+@app.post("/simplefin/sync")
+async def simplefin_sync(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    sfq = SimplefinQueries(db, user_id=current_user.id)
+    conn = await sfq.get_connection()
+    if conn is None:
+        raise HTTPException(
+            status_code=400, detail="No SimpleFIN connection configured"
+        )
+    sync = await sfq.create_sync(conn.id, row_count=0)
+    await db.commit()
+    _enrichment_queue.enqueue(
+        run_simplefin_sync_job, sync.id, conn.id, current_user.id, job_timeout=1800
+    )
+    return {"sync_id": sync.id, "status": "processing"}
+
+
+@app.get("/simplefin/sync/{sync_id}/progress")
+async def simplefin_sync_progress(
+    sync_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    sfq = SimplefinQueries(db, user_id=current_user.id)
+    sync = await sfq.get_sync(sync_id)
+    if sync is None or sync.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Sync not found")
+    return {
+        "sync_id": sync.id,
+        "row_count": sync.row_count,
+        "enriched_rows": sync.enriched_rows,
+        "skipped_duplicates": sync.skipped_duplicates,
+        "status": sync.status,
+        "complete": sync.status in ("complete", "failed"),
+    }
+
+
+@app.get("/simplefin/accounts")
+async def simplefin_accounts(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    conn = await SimplefinQueries(db, user_id=current_user.id).get_connection()
+    if conn is None:
+        raise HTTPException(
+            status_code=400, detail="No SimpleFIN connection configured"
+        )
+
+    def _fetch() -> dict:
+        import requests as _req  # type: ignore[import-untyped]
+
+        resp = _req.get(f"{conn.access_url}/accounts", timeout=30)
+        resp.raise_for_status()
+        return resp.json()  # type: ignore[no-any-return]
+
+    try:
+        data = await asyncio.to_thread(_fetch)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch accounts: {e}")
+
+    aq = AccountQueries(db, user_id=current_user.id)
+    accounts_out = []
+    for sfin_acct in data.get("accounts", []):
+        sfin_id = sfin_acct.get("id", "")
+        local = await aq.find_or_create_for_simplefin(
+            sfin_id,
+            sfin_acct.get("name", sfin_id),
+            sfin_acct.get("org", {}).get("name") if sfin_acct.get("org") else None,
+        )
+        accounts_out.append(
+            {
+                "sfin_id": sfin_id,
+                "name": sfin_acct.get("name", sfin_id),
+                "balance": sfin_acct.get("balance"),
+                "local_account_id": local.id,
+                "local_account_name": local.name,
+            }
+        )
+    await db.commit()
+    return {"accounts": accounts_out}
+
+
+@app.get("/simplefin/syncs")
+async def simplefin_list_syncs(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    syncs = await SimplefinQueries(db, user_id=current_user.id).list_syncs(limit=20)
+    return {
+        "items": [
+            {
+                "id": s.id,
+                "synced_at": s.synced_at.isoformat(),
+                "row_count": s.row_count,
+                "enriched_rows": s.enriched_rows,
+                "skipped_duplicates": s.skipped_duplicates,
+                "status": s.status,
+            }
+            for s in syncs
+        ]
+    }

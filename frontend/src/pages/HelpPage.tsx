@@ -86,8 +86,23 @@ export default function HelpPage() {
             </a>
           </li>
           <li>
+            <a href="#low-confidence" className="hover:underline">
+              Low Confidence Review
+            </a>
+          </li>
+          <li>
+            <a href="#suspicious" className="hover:underline">
+              Suspicious Transactions
+            </a>
+          </li>
+          <li>
             <a href="#tags" className="hover:underline">
               Tags
+            </a>
+          </li>
+          <li>
+            <a href="#simplefin" className="hover:underline">
+              SimpleFIN
             </a>
           </li>
         </ol>
@@ -270,6 +285,33 @@ export default function HelpPage() {
                 that removes the transaction from all income and expense calculations (monthly,
                 yearly, overview). Excluded rows are still visible in the list with an
                 &ldquo;excluded&rdquo; badge. Click <em>Include</em> in the modal to reverse it.
+              </li>
+            </ul>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Confidence indicator</h3>
+            <ul className="list-disc list-inside space-y-1">
+              <li>
+                A small amber <strong>?</strong> badge appears next to the description when
+                Claude&rsquo;s confidence in the enrichment is below 60 out of 100. This typically
+                means the transaction description was ambiguous or the merchant was hard to
+                identify. Use the edit modal to correct the enrichment.
+              </li>
+            </ul>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">
+              Suspicious transaction indicator
+            </h3>
+            <ul className="list-disc list-inside space-y-1">
+              <li>
+                A small red <strong>⚠</strong> badge appears when Claude rates a transaction&rsquo;s
+                suspicion score at 50 or above. Hover over the badge to see the reason.
+              </li>
+              <li>
+                The transaction detail modal shows the score and a one-sentence reason under
+                &ldquo;Suspicious&rdquo;.
+              </li>
+              <li>
+                Use the <em>Suspicious only</em> filter in the Advanced panel to list all flagged
+                transactions. Common triggers: large ATM withdrawals, international charges, P2P
+                transfers to unknown recipients, or unrecognized merchants.
               </li>
             </ul>
             <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Bulk actions</h3>
@@ -801,6 +843,104 @@ export default function HelpPage() {
               When editing a transaction that has a linked counterpart, a blue info card shows the
               link. Click <strong>Unlink</strong> inside the modal to clear both sides of the
               association.
+            </p>
+          </div>
+        </section>
+
+        <section id="low-confidence">
+          <h2 className="text-xl font-semibold text-gray-900 mb-3">Low Confidence Review</h2>
+          <div className="prose prose-sm text-gray-600 space-y-2">
+            <p>
+              The <strong>Low Confidence</strong> page (Reports → Low Confidence) lists all
+              transactions where Claude scored its own enrichment below 60 out of 100. These are
+              transactions where the merchant or category assignment was uncertain — common causes
+              include ambiguous descriptions, new merchants, or unusual transaction formats.
+            </p>
+            <ul className="list-disc list-inside space-y-1">
+              <li>
+                Transactions are sorted by confidence score ascending (lowest/worst first) so the
+                most uncertain enrichments appear at the top.
+              </li>
+              <li>
+                Select one or more rows using the checkboxes and click{" "}
+                <strong>Re-enrich selected</strong> to send them back to Claude for fresh merchant
+                and category detection.
+              </li>
+              <li>
+                After re-enrichment, rows whose score improved to 60 or above are automatically
+                removed from the list.
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section id="suspicious">
+          <h2 className="text-xl font-semibold text-gray-900 mb-3">Suspicious Transactions</h2>
+          <div className="prose prose-sm text-gray-600 space-y-2">
+            <p>
+              The <strong>Suspicious Transactions</strong> page (Reports → Suspicious) lists all
+              transactions with a suspicion score of 50 or higher, sorted by score descending so the
+              most anomalous transactions appear first.
+            </p>
+            <ul className="list-disc list-inside space-y-1">
+              <li>
+                Each row shows the suspicion score, date, account, description, amount, category,
+                and Claude&rsquo;s one-sentence reason for flagging the transaction.
+              </li>
+              <li>
+                This is a read-only report. To add notes or adjust a transaction, open it from the
+                Transactions page.
+              </li>
+              <li>
+                Common triggers: large ATM withdrawals, international charges, P2P transfers to
+                unknown recipients, or unrecognized merchants.
+              </li>
+              <li>
+                The list updates automatically as new transactions are enriched — no manual refresh
+                needed.
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section id="simplefin">
+          <h2 className="text-xl font-semibold text-gray-900 mb-3">SimpleFIN</h2>
+          <div className="prose prose-sm text-gray-600 space-y-2">
+            <p>
+              SimpleFIN is an open protocol that lets you connect your bank accounts directly,
+              eliminating the need to export and upload CSVs manually. Transactions are fetched
+              automatically and enriched using the same AI pipeline as CSV imports.
+            </p>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Setup</h3>
+            <ol className="list-decimal list-inside space-y-1">
+              <li>
+                Go to <strong>beta-bridge.simplefin.org</strong>, log in, and connect your bank.
+                Copy the one-time <strong>Setup Token</strong>.
+              </li>
+              <li>
+                Navigate to <strong>Manage → SimpleFIN</strong> and paste the token, then click{" "}
+                <strong>Connect</strong>.
+              </li>
+              <li>
+                Click <strong>Sync Now</strong> to fetch the latest transactions. Subsequent syncs
+                are incremental — only new transactions are imported.
+              </li>
+            </ol>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Deduplication</h3>
+            <p>
+              Each SimpleFIN transaction has a unique <code>id</code>. On every sync the app skips
+              transactions whose <code>external_id</code> is already in the database, so re-syncing
+              the same date range never creates duplicates.
+            </p>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Account mapping</h3>
+            <p>
+              SimpleFIN accounts are mapped to local accounts by their SimpleFIN ID. If no match is
+              found, the app falls back to name matching and then creates a new account if needed.
+            </p>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Disconnecting</h3>
+            <p>
+              Clicking <strong>Disconnect</strong> removes the stored Access URL. Your existing
+              transactions and accounts are not deleted.
             </p>
           </div>
         </section>

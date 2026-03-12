@@ -19,6 +19,8 @@ from .models import (
     CsvImport,
     EnrichmentBatch,
     Merchant,
+    SimplefinConnection,
+    SimplefinSync,
     Subcategory,
     Tag,
     Transaction,
@@ -772,6 +774,32 @@ class AccountQueries:
             await self.db.flush()
         return account
 
+    async def find_or_create_for_simplefin(
+        self, sfin_account_id: str, name: str, institution: str | None
+    ) -> Account:
+        """Lookup by simplefin_account_id first, then by name, then create."""
+        stmt = select(Account).where(Account.simplefin_account_id == sfin_account_id)
+        if self.user_id is not None:
+            stmt = stmt.where(Account.user_id == self.user_id)
+        account = (await self.db.execute(stmt)).scalar_one_or_none()
+        if account is not None:
+            return account
+        # Fallback: look up by name
+        account = await self.find_by_name(name)
+        if account is not None:
+            account.simplefin_account_id = sfin_account_id
+            return account
+        # Create new
+        account = Account(
+            name=name,
+            institution=institution,
+            simplefin_account_id=sfin_account_id,
+            user_id=self.user_id,
+        )
+        self.db.add(account)
+        await self.db.flush()
+        return account
+
     async def list(
         self,
         name: str | None,
@@ -1455,6 +1483,8 @@ class TransactionQueries:
         uncategorized=None,
         cardholder=None,
         tag=None,
+        low_confidence=None,
+        suspicious=None,
     ) -> list:
         conditions = []
         if self.user_id is not None:
@@ -1501,6 +1531,12 @@ class TransactionQueries:
             conditions.append(Transaction.payment_channel == payment_channel)
         if uncategorized:
             conditions.append(Transaction.subcategory_id.is_(None))
+        if low_confidence:
+            conditions.append(Transaction.confidence_score.isnot(None))
+            conditions.append(Transaction.confidence_score < 60)
+        if suspicious:
+            conditions.append(Transaction.suspicious_score.isnot(None))
+            conditions.append(Transaction.suspicious_score >= 50)
         if cardholder:
             ch_ids = select(CardHolder.id).where(
                 or_(
@@ -2253,3 +2289,101 @@ class EnrichmentBatchQueries:
             "total_input_tokens": total_input,
             "total_output_tokens": total_output,
         }
+
+
+class SimplefinQueries:
+    def __init__(self, db: AsyncSession, user_id: int | None = None) -> None:
+        self.db = db
+        self.user_id = user_id
+
+    async def get_connection(self) -> SimplefinConnection | None:
+        if self.user_id is None:
+            return None
+        return (
+            await self.db.execute(
+                select(SimplefinConnection).where(
+                    SimplefinConnection.user_id == self.user_id
+                )
+            )
+        ).scalar_one_or_none()
+
+    async def upsert_connection(self, access_url: str) -> SimplefinConnection:
+        conn = await self.get_connection()
+        if conn is not None:
+            conn.access_url = access_url
+            return conn
+        conn = SimplefinConnection(
+            user_id=self.user_id,
+            access_url=access_url,
+            created_at=datetime.utcnow(),
+        )
+        self.db.add(conn)
+        await self.db.flush()
+        return conn
+
+    async def delete_connection(self) -> bool:
+        conn = await self.get_connection()
+        if conn is None:
+            return False
+        await self.db.delete(conn)
+        return True
+
+    async def create_sync(self, connection_id: int, row_count: int) -> SimplefinSync:
+        sync = SimplefinSync(
+            user_id=self.user_id,
+            connection_id=connection_id,
+            synced_at=datetime.utcnow(),
+            row_count=row_count,
+            status="in-progress",
+        )
+        self.db.add(sync)
+        await self.db.flush()
+        return sync
+
+    async def get_sync(self, sync_id: int) -> SimplefinSync | None:
+        return await self.db.get(SimplefinSync, sync_id)
+
+    async def mark_sync_complete(self, sync_id: int) -> None:
+        await self.db.execute(
+            update(SimplefinSync)
+            .where(SimplefinSync.id == sync_id)
+            .values(status="complete")
+        )
+
+    async def mark_sync_failed(self, sync_id: int) -> None:
+        await self.db.execute(
+            update(SimplefinSync)
+            .where(SimplefinSync.id == sync_id)
+            .values(status="failed")
+        )
+
+    async def increment_sync_enriched(self, sync_id: int, count: int) -> None:
+        await self.db.execute(
+            update(SimplefinSync)
+            .where(SimplefinSync.id == sync_id)
+            .values(enriched_rows=SimplefinSync.enriched_rows + count)
+        )
+
+    async def set_sync_skipped(self, sync_id: int, count: int) -> None:
+        await self.db.execute(
+            update(SimplefinSync)
+            .where(SimplefinSync.id == sync_id)
+            .values(skipped_duplicates=count)
+        )
+
+    async def update_connection_cursor(
+        self, connection_id: int, cursor_ts: int
+    ) -> None:
+        await self.db.execute(
+            update(SimplefinConnection)
+            .where(SimplefinConnection.id == connection_id)
+            .values(last_cursor=cursor_ts, last_synced_at=datetime.utcnow())
+        )
+
+    async def list_syncs(self, limit: int = 20) -> Sequence[SimplefinSync]:
+        stmt = (
+            select(SimplefinSync).order_by(SimplefinSync.synced_at.desc()).limit(limit)
+        )
+        if self.user_id is not None:
+            stmt = stmt.where(SimplefinSync.user_id == self.user_id)
+        return (await self.db.execute(stmt)).scalars().all()

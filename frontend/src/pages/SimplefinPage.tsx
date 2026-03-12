@@ -1,0 +1,337 @@
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  connectSimplefin,
+  disconnectSimplefin,
+  getSimplefinConnection,
+  getSimplefinSyncProgress,
+  listSimplefinAccounts,
+  listSimplefinSyncs,
+  triggerSimplefinSync,
+} from "../api/client";
+import type {
+  SimplefinAccount,
+  SimplefinConnectionStatus,
+  SimplefinSyncItem,
+  SimplefinSyncProgress,
+} from "../types";
+
+function StatusBadge({ status }: { status: string }) {
+  const cls =
+    status === "complete"
+      ? "bg-green-100 text-green-800"
+      : status === "failed"
+        ? "bg-red-100 text-red-800"
+        : "bg-yellow-100 text-yellow-800";
+  return (
+    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${cls}`}>
+      {status}
+    </span>
+  );
+}
+
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleString();
+}
+
+export default function SimplefinPage() {
+  const [connection, setConnection] = useState<SimplefinConnectionStatus | null>(null);
+  const [setupToken, setSetupToken] = useState("");
+  const [connecting, setConnecting] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
+
+  const [syncing, setSyncing] = useState(false);
+  const [activeSyncId, setActiveSyncId] = useState<number | null>(null);
+  const [syncProgress, setSyncProgress] = useState<SimplefinSyncProgress | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const [syncs, setSyncs] = useState<SimplefinSyncItem[]>([]);
+  const [accounts, setAccounts] = useState<SimplefinAccount[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  async function loadData() {
+    try {
+      const [conn, syncList] = await Promise.all([getSimplefinConnection(), listSimplefinSyncs()]);
+      setConnection(conn);
+      setSyncs(syncList.items);
+      if (conn.connected) {
+        try {
+          const acctData = await listSimplefinAccounts();
+          setAccounts(acctData.accounts);
+        } catch {
+          // accounts may fail if network is unreachable — non-fatal
+        }
+      }
+    } catch (e) {
+      setLoadError(String(e));
+    }
+  }
+
+  useEffect(() => {
+    loadData();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Poll sync progress
+  useEffect(() => {
+    if (activeSyncId === null) return;
+    pollRef.current = setInterval(async () => {
+      try {
+        const progress = await getSimplefinSyncProgress(activeSyncId);
+        setSyncProgress(progress);
+        if (progress.complete) {
+          setSyncing(false);
+          setActiveSyncId(null);
+          clearInterval(pollRef.current!);
+          pollRef.current = null;
+          await loadData();
+        }
+      } catch {
+        // ignore transient errors
+      }
+    }, 2000);
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
+  }, [activeSyncId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function handleConnect(e: FormEvent) {
+    e.preventDefault();
+    setConnectError(null);
+    setConnecting(true);
+    try {
+      await connectSimplefin(setupToken.trim());
+      setSetupToken("");
+      await loadData();
+    } catch (err) {
+      setConnectError(String(err));
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  async function handleDisconnect() {
+    if (!confirm("Disconnect SimpleFIN? Your existing transactions will not be deleted.")) return;
+    try {
+      await disconnectSimplefin();
+      setConnection({ connected: false });
+      setAccounts([]);
+    } catch (err) {
+      alert(String(err));
+    }
+  }
+
+  async function handleSync() {
+    setSyncing(true);
+    setSyncProgress(null);
+    try {
+      const res = await triggerSimplefinSync();
+      setActiveSyncId(res.sync_id);
+    } catch (err) {
+      setSyncing(false);
+      alert(String(err));
+    }
+  }
+
+  if (loadError) {
+    return <div className="p-8 text-red-600">Failed to load SimpleFIN status: {loadError}</div>;
+  }
+
+  if (connection === null) {
+    return <div className="p-8 text-gray-500">Loading…</div>;
+  }
+
+  const pct =
+    syncProgress && syncProgress.row_count > 0
+      ? Math.round(
+          ((syncProgress.enriched_rows + syncProgress.skipped_duplicates) /
+            syncProgress.row_count) *
+            100
+        )
+      : 0;
+
+  return (
+    <div className="p-4 md:p-8 max-w-3xl space-y-10">
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">SimpleFIN</h1>
+        <p className="text-gray-500 mt-1">
+          Connect your bank accounts via SimpleFIN Bridge for automatic transaction sync.
+        </p>
+      </div>
+
+      {/* Connection panel */}
+      <section>
+        <h2 className="text-lg font-semibold text-gray-800 mb-4">Connection</h2>
+        {!connection.connected ? (
+          <div className="bg-white border border-gray-200 rounded-lg p-6 space-y-5">
+            <ol className="list-decimal list-inside space-y-2 text-sm text-gray-600">
+              <li>
+                Visit <span className="font-mono text-gray-800">beta-bridge.simplefin.org</span> and
+                connect your bank to get a Setup Token.
+              </li>
+              <li>Paste your Setup Token below.</li>
+              <li>Click Connect — the app will claim an Access URL and store it securely.</li>
+            </ol>
+            <form onSubmit={handleConnect} className="flex gap-3">
+              <input
+                type="text"
+                placeholder="Paste Setup Token…"
+                value={setupToken}
+                onChange={(e) => setSetupToken(e.target.value)}
+                className="flex-1 border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                required
+              />
+              <button
+                type="submit"
+                disabled={connecting || !setupToken.trim()}
+                className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-md hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {connecting ? "Connecting…" : "Connect"}
+              </button>
+            </form>
+            {connectError && <p className="text-sm text-red-600">{connectError}</p>}
+          </div>
+        ) : (
+          <div className="bg-white border border-gray-200 rounded-lg p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="inline-block h-2 w-2 rounded-full bg-green-500" />
+                  <span className="text-sm font-medium text-gray-800">Connected</span>
+                </div>
+                {connection.last_synced_at && (
+                  <p className="text-xs text-gray-500">
+                    Last synced: {formatDate(connection.last_synced_at)}
+                  </p>
+                )}
+                {!connection.last_synced_at && (
+                  <p className="text-xs text-gray-500">Never synced</p>
+                )}
+              </div>
+              <div className="flex items-center gap-4">
+                <button
+                  onClick={handleSync}
+                  disabled={syncing}
+                  className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-md hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {syncing ? "Syncing…" : "Sync Now"}
+                </button>
+                <button
+                  onClick={handleDisconnect}
+                  className="text-sm text-red-500 hover:text-red-700"
+                >
+                  Disconnect
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Sync progress */}
+      {syncing && (
+        <section>
+          <h2 className="text-lg font-semibold text-gray-800 mb-3">Sync Progress</h2>
+          <div className="bg-white border border-gray-200 rounded-lg p-5 space-y-3">
+            <div className="flex justify-between text-sm text-gray-600">
+              <span>
+                {syncProgress
+                  ? `${syncProgress.enriched_rows + syncProgress.skipped_duplicates} / ${syncProgress.row_count} transactions processed`
+                  : "Starting…"}
+              </span>
+              <span>{pct}%</span>
+            </div>
+            <div className="w-full bg-gray-200 rounded-full h-2">
+              <div
+                className="bg-indigo-600 h-2 rounded-full transition-all"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            {syncProgress && (
+              <p className="text-xs text-gray-500">
+                {syncProgress.skipped_duplicates} duplicates skipped
+              </p>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Linked accounts */}
+      {accounts.length > 0 && (
+        <section>
+          <h2 className="text-lg font-semibold text-gray-800 mb-3">Linked Accounts</h2>
+          <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+            <table className="min-w-full text-sm">
+              <thead className="bg-gray-50 border-b border-gray-200">
+                <tr>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">
+                    SimpleFIN Account
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">
+                    Local Account
+                  </th>
+                  <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">
+                    Balance
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {accounts.map((a) => (
+                  <tr key={a.sfin_id}>
+                    <td className="px-4 py-3 text-gray-700">{a.name}</td>
+                    <td className="px-4 py-3">
+                      <Link to={`/accounts`} className="text-indigo-600 hover:underline">
+                        {a.local_account_name}
+                      </Link>
+                    </td>
+                    <td className="px-4 py-3 text-right text-gray-700">{a.balance ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* Sync history */}
+      <section>
+        <h2 className="text-lg font-semibold text-gray-800 mb-3">Sync History</h2>
+        {syncs.length === 0 ? (
+          <p className="text-sm text-gray-500">No syncs yet.</p>
+        ) : (
+          <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+            <table className="min-w-full text-sm">
+              <thead className="bg-gray-50 border-b border-gray-200">
+                <tr>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">
+                    Date
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">
+                    Status
+                  </th>
+                  <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">
+                    Transactions
+                  </th>
+                  <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">
+                    Skipped
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {syncs.map((s) => (
+                  <tr key={s.id}>
+                    <td className="px-4 py-3 text-gray-700">{formatDate(s.synced_at)}</td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={s.status} />
+                    </td>
+                    <td className="px-4 py-3 text-right text-gray-700">{s.enriched_rows}</td>
+                    <td className="px-4 py-3 text-right text-gray-500">{s.skipped_duplicates}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

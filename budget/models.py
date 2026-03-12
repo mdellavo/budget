@@ -6,6 +6,7 @@ from sqlalchemy import (
     Column,
     Date,
     ForeignKey,
+    Integer,
     Numeric,
     String,
     Table,
@@ -41,6 +42,10 @@ class User(Base):
     tags: Mapped[list["Tag"]] = relationship(back_populates="user")
     transactions: Mapped[list["Transaction"]] = relationship(back_populates="user")
     budgets: Mapped[list["Budget"]] = relationship(back_populates="user")
+    simplefin_connection: Mapped["SimplefinConnection | None"] = relationship(
+        back_populates="user", uselist=False
+    )
+    simplefin_syncs: Mapped[list["SimplefinSync"]] = relationship(back_populates="user")
 
 
 class Account(Base):
@@ -51,6 +56,7 @@ class Account(Base):
     name: Mapped[str] = mapped_column(String(200))
     institution: Mapped[str | None] = mapped_column(String(200))
     account_type: Mapped[str | None] = mapped_column(String(100))
+    simplefin_account_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
 
     __table_args__ = (UniqueConstraint("user_id", "name"),)
@@ -236,6 +242,13 @@ class Transaction(Base):
     linked_transaction_id: Mapped[int | None] = mapped_column(
         ForeignKey("transactions.id"), nullable=True
     )
+    external_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    simplefin_sync_id: Mapped[int | None] = mapped_column(
+        ForeignKey("simplefin_syncs.id"), nullable=True
+    )
+    confidence_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    suspicious_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    suspicious_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
 
     __table_args__ = (UniqueConstraint("user_id", "fingerprint"),)
@@ -253,6 +266,38 @@ class Transaction(Base):
     tags: Mapped[list[Tag]] = relationship(
         secondary=transaction_tags, back_populates="transactions"
     )
+
+
+class SimplefinConnection(Base):
+    __tablename__ = "simplefin_connections"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
+    access_url: Mapped[str] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    last_synced_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    last_cursor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    user: Mapped["User"] = relationship(back_populates="simplefin_connection")
+    syncs: Mapped[list["SimplefinSync"]] = relationship(back_populates="connection")
+
+
+class SimplefinSync(Base):
+    __tablename__ = "simplefin_syncs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    connection_id: Mapped[int] = mapped_column(ForeignKey("simplefin_connections.id"))
+    synced_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    row_count: Mapped[int]
+    enriched_rows: Mapped[int] = mapped_column(default=0, server_default="0")
+    skipped_duplicates: Mapped[int] = mapped_column(default=0, server_default="0")
+    status: Mapped[str] = mapped_column(
+        String(20), default="in-progress", server_default="'in-progress'"
+    )
+
+    user: Mapped["User"] = relationship(back_populates="simplefin_syncs")
+    connection: Mapped["SimplefinConnection"] = relationship(back_populates="syncs")
 
 
 class AiSummaryCache(Base):

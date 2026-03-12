@@ -24,6 +24,8 @@ const NAV_GROUPS = [
       { to: "/merchants", label: "Merchants", icon: "🏪" },
       { to: "/tags", label: "Tags", icon: "🔖" },
       { to: "/transfers", label: "Transfers", icon: "↔" },
+      { to: "/low-confidence", label: "Low Confidence", icon: "?" },
+      { to: "/suspicious", label: "Suspicious", icon: "⚠" },
     ],
   },
   {
@@ -32,6 +34,7 @@ const NAV_GROUPS = [
       { to: "/accounts", label: "Accounts", icon: "🏦" },
       { to: "/cardholders", label: "Card Holders", icon: "💳" },
       { to: "/imports", label: "Imports", icon: "📋" },
+      { to: "/simplefin", label: "SimpleFIN", icon: "🔗" },
       { to: "/duplicates", label: "Duplicates", icon: "⚠️" },
       { to: "/merchants/mixed-categories", label: "Mixed Categories", icon: "🎭" },
       { to: "/debug", label: "Debug", icon: "🔧" },

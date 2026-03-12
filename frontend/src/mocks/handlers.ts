@@ -66,6 +66,22 @@ export const handlers = [
   http.get("/api/recurring/summary", () => HttpResponse.json(null, { status: 502 })),
   http.get("/api/category-trends/summary", () => HttpResponse.json(null, { status: 502 })),
   http.post("/api/transfers/rematch", () => HttpResponse.json({ pairs_linked: 0 })),
+  http.get("/api/simplefin/connection", () => HttpResponse.json({ connected: false })),
+  http.post("/api/simplefin/connect", () => HttpResponse.json({ connected: true })),
+  http.delete("/api/simplefin/connection", () => new HttpResponse(null, { status: 204 })),
+  http.post("/api/simplefin/sync", () => HttpResponse.json({ sync_id: 1, status: "processing" })),
+  http.get("/api/simplefin/sync/:id/progress", () =>
+    HttpResponse.json({
+      sync_id: 1,
+      row_count: 0,
+      enriched_rows: 0,
+      skipped_duplicates: 0,
+      status: "complete",
+      complete: true,
+    })
+  ),
+  http.get("/api/simplefin/syncs", () => HttpResponse.json({ items: [] })),
+  http.get("/api/simplefin/accounts", () => HttpResponse.json({ accounts: [] })),
   http.get("/api/debug/enrichment-batches", () =>
     HttpResponse.json({ imports: [], total_input_tokens: 0, total_output_tokens: 0 })
   ),
