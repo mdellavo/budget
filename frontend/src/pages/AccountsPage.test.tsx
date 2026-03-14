@@ -185,6 +185,136 @@ describe("AccountsPage", () => {
     });
   });
 
+  it("shows edit button on each account row", async () => {
+    server.use(
+      http.get("/api/accounts", () =>
+        HttpResponse.json({
+          items: [ACCOUNT_1],
+          has_more: false,
+          next_cursor: null,
+        })
+      )
+    );
+    renderPage();
+    await screen.findByText("Chase Checking");
+    expect(screen.getByRole("button", { name: /edit chase checking/i })).toBeInTheDocument();
+  });
+
+  it("opens edit modal when edit button clicked", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/accounts", () =>
+        HttpResponse.json({
+          items: [ACCOUNT_1],
+          has_more: false,
+          next_cursor: null,
+        })
+      )
+    );
+    renderPage();
+    await screen.findByText("Chase Checking");
+    await user.click(screen.getByRole("button", { name: /edit chase checking/i }));
+    expect(screen.getByText("Edit account")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Chase Checking")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Chase")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("checking")).toBeInTheDocument();
+  });
+
+  it("saves account edits and updates row", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/accounts", () =>
+        HttpResponse.json({
+          items: [ACCOUNT_1],
+          has_more: false,
+          next_cursor: null,
+        })
+      ),
+      http.patch("/api/accounts/1", () =>
+        HttpResponse.json({
+          id: 1,
+          name: "Updated Checking",
+          institution: "Chase Bank",
+          account_type: "checking",
+          created_at: "2024-01-01T00:00:00",
+        })
+      )
+    );
+    renderPage();
+    await screen.findByText("Chase Checking");
+    await user.click(screen.getByRole("button", { name: /edit chase checking/i }));
+
+    const nameInput = screen.getByDisplayValue("Chase Checking");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Updated Checking");
+
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+
+    await waitFor(() => expect(screen.queryByText("Edit account")).not.toBeInTheDocument());
+    expect(screen.getByText("Updated Checking")).toBeInTheDocument();
+  });
+
+  it("closes modal on cancel", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/accounts", () =>
+        HttpResponse.json({
+          items: [ACCOUNT_1],
+          has_more: false,
+          next_cursor: null,
+        })
+      )
+    );
+    renderPage();
+    await screen.findByText("Chase Checking");
+    await user.click(screen.getByRole("button", { name: /edit chase checking/i }));
+    expect(screen.getByText("Edit account")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /cancel/i }));
+    await waitFor(() => expect(screen.queryByText("Edit account")).not.toBeInTheDocument());
+  });
+
+  it("shows delete confirmation when delete link is clicked", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/accounts", () =>
+        HttpResponse.json({
+          items: [ACCOUNT_1],
+          has_more: false,
+          next_cursor: null,
+        })
+      )
+    );
+    renderPage();
+    await screen.findByText("Chase Checking");
+    await user.click(screen.getByRole("button", { name: /edit chase checking/i }));
+    await user.click(screen.getByText(/delete account and all transactions/i));
+    expect(screen.getByText(/This will permanently delete/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /confirm delete/i })).toBeInTheDocument();
+  });
+
+  it("deletes account and removes it from the list", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/accounts", () =>
+        HttpResponse.json({
+          items: [ACCOUNT_1, ACCOUNT_2],
+          has_more: false,
+          next_cursor: null,
+        })
+      ),
+      http.delete("/api/accounts/1", () => new HttpResponse(null, { status: 204 }))
+    );
+    renderPage();
+    await screen.findByText("Chase Checking");
+    await user.click(screen.getByRole("button", { name: /edit chase checking/i }));
+    await user.click(screen.getByText(/delete account and all transactions/i));
+    await user.click(screen.getByRole("button", { name: /confirm delete/i }));
+
+    await waitFor(() => expect(screen.queryByText("Edit account")).not.toBeInTheDocument());
+    expect(screen.queryByText("Chase Checking")).not.toBeInTheDocument();
+    expect(screen.getByText("Wells Savings")).toBeInTheDocument();
+  });
+
   it("reverses sort direction when the same column header is clicked twice", async () => {
     const user = userEvent.setup();
     const capturedUrls: string[] = [];

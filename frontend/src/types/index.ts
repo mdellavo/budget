@@ -114,6 +114,12 @@ export interface AccountsResponse {
   next_cursor: number | null;
 }
 
+export interface UpdateAccountPayload {
+  name?: string;
+  institution?: string | null;
+  account_type?: string | null;
+}
+
 export type CategoryClassification = "need" | "want" | null;
 
 export interface CategoryItem {
@@ -163,6 +169,8 @@ export interface ImportDetail {
   min_date: string | null;
   max_date: string | null;
   by_month: { month: string; count: number }[];
+  low_confidence_count: number;
+  suspicious_count: number;
 }
 
 export interface ImportCsvResponse {
@@ -349,8 +357,20 @@ export interface ImportBatchSummary {
   batches: BatchItem[];
 }
 
+export interface SimplefinSyncBatchSummary {
+  id: number;
+  synced_at: string;
+  status: string;
+  row_count: number;
+  batch_count: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  batches: BatchItem[];
+}
+
 export interface EnrichmentDebugResponse {
   imports: ImportBatchSummary[];
+  simplefin_syncs: SimplefinSyncBatchSummary[];
   total_input_tokens: number;
   total_output_tokens: number;
 }
@@ -431,6 +451,7 @@ export interface SimplefinAccount {
   balance: string | null;
   local_account_id: number;
   local_account_name: string;
+  sync_enabled: boolean;
 }
 
 export interface SimplefinAccountsResponse {

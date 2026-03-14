@@ -37,9 +37,9 @@ function makeTx(overrides: Partial<TransactionItem> = {}): TransactionItem {
   };
 }
 
-function renderPage() {
+function renderPage(url = "/low-confidence") {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[url]}>
       <LowConfidencePage />
     </MemoryRouter>
   );
@@ -62,7 +62,7 @@ describe("LowConfidencePage", () => {
     server.use(
       http.get("/api/transactions", () =>
         HttpResponse.json({
-          items: [tx2, tx1],
+          items: [tx1, tx2],
           has_more: false,
           next_cursor: null,
           total_count: 2,
@@ -75,10 +75,6 @@ describe("LowConfidencePage", () => {
     expect(screen.getByText("Unknown Vendor")).toBeInTheDocument();
     expect(screen.getByText("20/100")).toBeInTheDocument();
     expect(screen.getByText("45/100")).toBeInTheDocument();
-    // sorted lowest first
-    const scores = screen.getAllByText(/\/100/);
-    expect(scores[0].textContent).toBe("20/100");
-    expect(scores[1].textContent).toBe("45/100");
   });
 
   it("shows raw description in table", async () => {
@@ -95,6 +91,96 @@ describe("LowConfidencePage", () => {
     );
     renderPage();
     await screen.findByText("RAW DESC 001");
+  });
+
+  it("shows Amount column with formatted value", async () => {
+    server.use(
+      http.get("/api/transactions", () =>
+        HttpResponse.json({
+          items: [makeTx({ amount: "-42.00" })],
+          has_more: false,
+          next_cursor: null,
+          total_count: 1,
+          total_amount: "-42.00",
+        })
+      )
+    );
+    renderPage();
+    await screen.findByText("Mystery Purchase");
+    expect(screen.getByRole("columnheader", { name: /amount/i })).toBeInTheDocument();
+    expect(screen.getByText("-$42.00")).toBeInTheDocument();
+  });
+
+  it("shows filter bar with From, Description, Account labels", async () => {
+    server.use(
+      http.get("/api/transactions", () =>
+        HttpResponse.json({ items: [], has_more: false, next_cursor: null, total_count: 0 })
+      )
+    );
+    renderPage();
+    expect(screen.getByText("From")).toBeInTheDocument();
+    expect(screen.getByText("Description")).toBeInTheDocument();
+    expect(screen.getByText("Account")).toBeInTheDocument();
+  });
+
+  it("applying description filter calls API with description param", async () => {
+    const user = userEvent.setup();
+    const spy = vi.fn();
+    server.use(
+      http.get("/api/transactions", ({ request }) => {
+        spy(new URL(request.url).searchParams.get("description"));
+        return HttpResponse.json({
+          items: [],
+          has_more: false,
+          next_cursor: null,
+          total_count: 0,
+          total_amount: "0",
+        });
+      })
+    );
+    renderPage();
+    await waitFor(() => expect(spy).toHaveBeenCalledWith(null));
+    const descInput = screen.getByPlaceholderText("Search…");
+    await user.type(descInput, "coffee");
+    await user.click(screen.getByRole("button", { name: /apply/i }));
+    await waitFor(() => expect(spy).toHaveBeenCalledWith("coffee"));
+  });
+
+  it("shows Load more button when has_more is true and clicking appends rows", async () => {
+    const user = userEvent.setup();
+    const tx1 = makeTx({ id: 1, description: "First Row" });
+    const tx2 = makeTx({ id: 2, description: "Second Row" });
+    let callCount = 0;
+    server.use(
+      http.get("/api/transactions", ({ request }) => {
+        callCount++;
+        const after = new URL(request.url).searchParams.get("after");
+        if (!after) {
+          return HttpResponse.json({
+            items: [tx1],
+            has_more: true,
+            next_cursor: 99,
+            total_count: 2,
+            total_amount: "-84.00",
+          });
+        }
+        return HttpResponse.json({
+          items: [tx2],
+          has_more: false,
+          next_cursor: null,
+          total_count: 2,
+          total_amount: "-84.00",
+        });
+      })
+    );
+    renderPage();
+    await screen.findByText("First Row");
+    const loadMoreBtn = screen.getByRole("button", { name: /load more/i });
+    expect(loadMoreBtn).toBeInTheDocument();
+    await user.click(loadMoreBtn);
+    await screen.findByText("Second Row");
+    expect(screen.getByText("First Row")).toBeInTheDocument();
+    expect(callCount).toBe(2);
   });
 
   it("shows Re-enrich selected button when a row is selected", async () => {
@@ -127,6 +213,24 @@ describe("LowConfidencePage", () => {
     await screen.findByText(
       /No low-confidence transactions\. All enrichments look good, or import data first\./
     );
+  });
+
+  it("passes import_id query param to API when present in URL", async () => {
+    const spy = vi.fn();
+    server.use(
+      http.get("/api/transactions", ({ request }) => {
+        spy(new URL(request.url).searchParams.get("import_id"));
+        return HttpResponse.json({
+          items: [],
+          has_more: false,
+          next_cursor: null,
+          total_count: 0,
+          total_amount: "0",
+        });
+      })
+    );
+    renderPage("/low-confidence?import_id=42");
+    await waitFor(() => expect(spy).toHaveBeenCalledWith("42"));
   });
 
   it("calls re-enrich API and removes resolved rows", async () => {

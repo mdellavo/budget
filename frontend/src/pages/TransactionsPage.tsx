@@ -62,6 +62,7 @@ const EMPTY_FILTERS = {
   subcategory: "",
   account: "",
   import_id: "",
+  simplefin_sync_id: "",
   is_recurring: "",
   is_refund: "",
   is_international: "",
@@ -101,6 +102,7 @@ function filtersFromParams(p: URLSearchParams): FormFilters {
     subcategory: p.get("subcategory") ?? "",
     account: p.get("account") ?? "",
     import_id: p.get("import_id") ?? "",
+    simplefin_sync_id: p.get("simplefin_sync_id") ?? "",
     is_recurring: p.get("is_recurring") ?? "",
     is_refund: p.get("is_refund") ?? "",
     is_international: p.get("is_international") ?? "",
@@ -125,6 +127,7 @@ function buildParams(f: FormFilters, sb: SortKey, sd: "asc" | "desc"): URLSearch
   if (f.subcategory) p.set("subcategory", f.subcategory);
   if (f.account) p.set("account", f.account);
   if (f.import_id) p.set("import_id", f.import_id);
+  if (f.simplefin_sync_id) p.set("simplefin_sync_id", f.simplefin_sync_id);
   if (f.is_recurring) p.set("is_recurring", f.is_recurring);
   if (f.is_refund) p.set("is_refund", f.is_refund);
   if (f.is_international) p.set("is_international", f.is_international);
@@ -151,6 +154,7 @@ function toApiFilters(f: FormFilters): TransactionFilters {
   if (f.subcategory) out.subcategory = f.subcategory;
   if (f.account) out.account = f.account;
   if (f.import_id) out.import_id = parseInt(f.import_id, 10);
+  if (f.simplefin_sync_id) out.simplefin_sync_id = parseInt(f.simplefin_sync_id, 10);
   if (f.is_recurring === "true") out.is_recurring = true;
   else if (f.is_recurring === "false") out.is_recurring = false;
   if (f.is_refund === "true") out.is_refund = true;

@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Optional
 
 from sqlalchemy import (
     Boolean,
@@ -57,6 +58,9 @@ class Account(Base):
     institution: Mapped[str | None] = mapped_column(String(200))
     account_type: Mapped[str | None] = mapped_column(String(100))
     simplefin_account_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    simplefin_sync_enabled: Mapped[bool] = mapped_column(
+        default=True, server_default="1"
+    )
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
 
     __table_args__ = (UniqueConstraint("user_id", "name"),)
@@ -94,7 +98,12 @@ class EnrichmentBatch(Base):
     __tablename__ = "enrichment_batches"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    csv_import_id: Mapped[int] = mapped_column(ForeignKey("csv_imports.id"))
+    csv_import_id: Mapped[int | None] = mapped_column(
+        ForeignKey("csv_imports.id"), nullable=True
+    )
+    simplefin_sync_id: Mapped[int | None] = mapped_column(
+        ForeignKey("simplefin_syncs.id"), nullable=True
+    )
     batch_num: Mapped[int]
     row_count: Mapped[int]
     input_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
@@ -105,7 +114,10 @@ class EnrichmentBatch(Base):
     started_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
     completed_at: Mapped[datetime | None] = mapped_column(nullable=True)
 
-    csv_import: Mapped["CsvImport"] = relationship(back_populates="batches")
+    csv_import: Mapped[Optional["CsvImport"]] = relationship(back_populates="batches")
+    simplefin_sync: Mapped[Optional["SimplefinSync"]] = relationship(
+        back_populates="batches"
+    )
 
 
 class Category(Base):
@@ -298,6 +310,9 @@ class SimplefinSync(Base):
 
     user: Mapped["User"] = relationship(back_populates="simplefin_syncs")
     connection: Mapped["SimplefinConnection"] = relationship(back_populates="syncs")
+    batches: Mapped[list["EnrichmentBatch"]] = relationship(
+        back_populates="simplefin_sync"
+    )
 
 
 class AiSummaryCache(Base):

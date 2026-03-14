@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { listAccounts } from "../api/client";
+import { listAccounts, updateAccount, deleteAccount } from "../api/client";
 import HelpIcon from "../components/HelpIcon";
 import type { AccountFilters } from "../api/client";
 import type { AccountItem } from "../types";
@@ -36,6 +36,196 @@ function formatAmount(amount: string): { text: string; positive: boolean } {
 const EMPTY_FILTERS = { name: "", institution: "", account_type: "" };
 type FormFilters = typeof EMPTY_FILTERS;
 
+// ---------------------------------------------------------------------------
+// Edit modal
+// ---------------------------------------------------------------------------
+function EditModal({
+  account,
+  onSaved,
+  onDeleted,
+  onClose,
+}: {
+  account: AccountItem;
+  onSaved: (updated: AccountItem) => void;
+  onDeleted: () => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(account.name);
+  const [institution, setInstitution] = useState(account.institution ?? "");
+  const [accountType, setAccountType] = useState(account.account_type ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const { text: totalText, positive } = formatAmount(account.total_amount);
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await updateAccount(account.id, {
+        name: name.trim(),
+        institution: institution.trim() || null,
+        account_type: accountType.trim() || null,
+      });
+      onSaved({
+        ...account,
+        name: updated.name,
+        institution: updated.institution,
+        account_type: updated.account_type,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Save failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete() {
+    setDeleting(true);
+    setError(null);
+    try {
+      await deleteAccount(account.id);
+      onDeleted();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Delete failed");
+      setDeleting(false);
+      setConfirmDelete(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-lg shadow-xl w-full max-w-sm mx-4 p-6"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between mb-4">
+          <h2 className="text-lg font-semibold text-gray-900">Edit account</h2>
+          <button
+            onClick={onClose}
+            className="text-gray-400 hover:text-gray-600 ml-4 text-xl leading-none"
+          >
+            &times;
+          </button>
+        </div>
+
+        <dl className="space-y-2 text-sm mb-4">
+          <div className="flex justify-between">
+            <dt className="text-gray-500">Created</dt>
+            <dd className="text-gray-800">
+              {new Date(account.created_at).toLocaleDateString("en-US")}
+            </dd>
+          </div>
+          <div className="flex justify-between">
+            <dt className="text-gray-500">Transactions</dt>
+            <dd className="text-gray-800">{account.transaction_count}</dd>
+          </div>
+          <div className="flex justify-between">
+            <dt className="text-gray-500">Total</dt>
+            <dd className={positive ? "text-green-600 font-mono" : "text-red-600 font-mono"}>
+              {totalText}
+            </dd>
+          </div>
+        </dl>
+
+        <form onSubmit={handleSave} className="space-y-4">
+          <div>
+            <label className="block text-xs text-gray-500 font-medium mb-1">Name</label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+              className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-gray-500 font-medium mb-1">Institution</label>
+            <input
+              type="text"
+              value={institution}
+              onChange={(e) => setInstitution(e.target.value)}
+              placeholder="e.g. Chase"
+              className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-gray-500 font-medium mb-1">Type</label>
+            <input
+              type="text"
+              value={accountType}
+              onChange={(e) => setAccountType(e.target.value)}
+              placeholder="e.g. checking"
+              className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          {error && <p className="text-red-600 text-xs">{error}</p>}
+
+          <div className="flex gap-2 justify-end pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-1.5 text-sm border border-gray-300 text-gray-700 rounded hover:bg-gray-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving || !name.trim()}
+              className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {saving ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </form>
+
+        <div className="mt-4 pt-4 border-t border-gray-100">
+          {confirmDelete ? (
+            <div className="space-y-2">
+              <p className="text-xs text-red-700">
+                This will permanently delete the account and all {account.transaction_count}{" "}
+                transaction{account.transaction_count !== 1 ? "s" : ""}. This cannot be undone.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setConfirmDelete(false)}
+                  disabled={deleting}
+                  className="px-3 py-1.5 text-xs border border-gray-300 text-gray-700 rounded hover:bg-gray-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleDelete}
+                  disabled={deleting}
+                  className="px-3 py-1.5 text-xs bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50"
+                >
+                  {deleting ? "Deleting…" : "Confirm delete"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="text-xs text-red-600 hover:text-red-800"
+            >
+              Delete account and all transactions…
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function AccountsPage() {
   const [filters, setFilters] = useState<FormFilters>(EMPTY_FILTERS);
   const [appliedFilters, setAppliedFilters] = useState<FormFilters>(EMPTY_FILTERS);
@@ -47,6 +237,7 @@ export default function AccountsPage() {
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editingAccount, setEditingAccount] = useState<AccountItem | null>(null);
 
   const fetchFirstPage = useCallback(
     async (formFilters: FormFilters, sb: SortKey, sd: "asc" | "desc") => {
@@ -117,6 +308,18 @@ export default function AccountsPage() {
   function handleClear() {
     setFilters(EMPTY_FILTERS);
     setAppliedFilters(EMPTY_FILTERS);
+  }
+
+  function handleAccountSaved(updated: AccountItem) {
+    setPages((prev) =>
+      prev.map((page) => page.map((item) => (item.id === updated.id ? updated : item)))
+    );
+    setEditingAccount(null);
+  }
+
+  function handleAccountDeleted(id: number) {
+    setPages((prev) => prev.map((page) => page.filter((item) => item.id !== id)));
+    setEditingAccount(null);
   }
 
   const allRows = pages.flat();
@@ -211,12 +414,13 @@ export default function AccountsPage() {
                   </button>
                 </th>
               ))}
+              <th className="px-4 py-3" />
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
             {loading ? (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-gray-400">
+                <td colSpan={7} className="px-4 py-10 text-center text-gray-400">
                   <div className="flex items-center justify-center gap-2">
                     <svg
                       className="animate-spin h-4 w-4 text-indigo-500"
@@ -240,7 +444,7 @@ export default function AccountsPage() {
               </tr>
             ) : allRows.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-sm text-gray-400">
+                <td colSpan={7} className="px-4 py-8 text-center text-sm text-gray-400">
                   No accounts found.{" "}
                   <a href="/import" className="text-indigo-600 hover:underline">
                     Import a CSV
@@ -279,6 +483,15 @@ export default function AccountsPage() {
                       }`}
                     >
                       {text}
+                    </td>
+                    <td className="px-4 py-2 text-right">
+                      <button
+                        onClick={() => setEditingAccount(row)}
+                        className="text-gray-400 hover:text-indigo-600 transition-colors"
+                        aria-label={`Edit ${row.name}`}
+                      >
+                        ✎
+                      </button>
                     </td>
                   </tr>
                 );
@@ -321,6 +534,16 @@ export default function AccountsPage() {
             )}
           </button>
         </div>
+      )}
+
+      {/* Edit modal */}
+      {editingAccount && (
+        <EditModal
+          account={editingAccount}
+          onSaved={handleAccountSaved}
+          onDeleted={() => handleAccountDeleted(editingAccount.id)}
+          onClose={() => setEditingAccount(null)}
+        />
       )}
     </div>
   );

@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import HelpIcon from "../components/HelpIcon";
 import {
   connectSimplefin,
   disconnectSimplefin,
@@ -7,6 +8,8 @@ import {
   getSimplefinSyncProgress,
   listSimplefinAccounts,
   listSimplefinSyncs,
+  reEnrichSimplefinSync,
+  setSimplefinAccountSyncEnabled,
   triggerSimplefinSync,
 } from "../api/client";
 import type {
@@ -47,6 +50,8 @@ export default function SimplefinPage() {
 
   const [syncs, setSyncs] = useState<SimplefinSyncItem[]>([]);
   const [accounts, setAccounts] = useState<SimplefinAccount[]>([]);
+  const [toggling, setToggling] = useState<Set<number>>(new Set());
+  const [reEnriching, setReEnriching] = useState<Set<number>>(new Set());
   const [loadError, setLoadError] = useState<string | null>(null);
 
   async function loadData() {
@@ -54,6 +59,12 @@ export default function SimplefinPage() {
       const [conn, syncList] = await Promise.all([getSimplefinConnection(), listSimplefinSyncs()]);
       setConnection(conn);
       setSyncs(syncList.items);
+      // Resume tracking if a sync is already in progress (e.g. navigated here mid-sync)
+      const inProgressSync = syncList.items.find((s) => s.status === "in-progress");
+      if (inProgressSync) {
+        setSyncing(true);
+        setActiveSyncId(inProgressSync.id);
+      }
       if (conn.connected) {
         try {
           const acctData = await listSimplefinAccounts();
@@ -120,6 +131,47 @@ export default function SimplefinPage() {
     }
   }
 
+  async function handleToggleSync(accountId: number, enabled: boolean) {
+    setToggling((prev) => new Set(prev).add(accountId));
+    setAccounts((prev) =>
+      prev.map((a) => (a.local_account_id === accountId ? { ...a, sync_enabled: enabled } : a))
+    );
+    try {
+      await setSimplefinAccountSyncEnabled(accountId, enabled);
+    } catch (err) {
+      // Revert on error
+      setAccounts((prev) =>
+        prev.map((a) => (a.local_account_id === accountId ? { ...a, sync_enabled: !enabled } : a))
+      );
+      alert(String(err));
+    } finally {
+      setToggling((prev) => {
+        const next = new Set(prev);
+        next.delete(accountId);
+        return next;
+      });
+    }
+  }
+
+  async function handleReEnrich(syncId: number) {
+    setReEnriching((prev) => new Set(prev).add(syncId));
+    setSyncs((prev) => prev.map((s) => (s.id === syncId ? { ...s, status: "in-progress" } : s)));
+    try {
+      await reEnrichSimplefinSync(syncId);
+      setSyncing(true);
+      setActiveSyncId(syncId);
+    } catch (err) {
+      setSyncs((prev) => prev.map((s) => (s.id === syncId ? { ...s, status: "failed" } : s)));
+      alert(String(err));
+    } finally {
+      setReEnriching((prev) => {
+        const next = new Set(prev);
+        next.delete(syncId);
+        return next;
+      });
+    }
+  }
+
   async function handleSync() {
     setSyncing(true);
     setSyncProgress(null);
@@ -152,7 +204,10 @@ export default function SimplefinPage() {
   return (
     <div className="p-4 md:p-8 max-w-3xl space-y-10">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">SimpleFIN</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-bold text-gray-900">SimpleFIN</h1>
+          <HelpIcon section="simplefin" />
+        </div>
         <p className="text-gray-500 mt-1">
           Connect your bank accounts via SimpleFIN Bridge for automatic transaction sync.
         </p>
@@ -272,6 +327,9 @@ export default function SimplefinPage() {
                   <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">
                     Balance
                   </th>
+                  <th className="px-4 py-3 text-center text-xs font-semibold text-gray-500 uppercase">
+                    Sync
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -284,6 +342,16 @@ export default function SimplefinPage() {
                       </Link>
                     </td>
                     <td className="px-4 py-3 text-right text-gray-700">{a.balance ?? "—"}</td>
+                    <td className="px-4 py-3 text-center">
+                      <input
+                        type="checkbox"
+                        checked={a.sync_enabled}
+                        disabled={toggling.has(a.local_account_id)}
+                        onChange={(e) => handleToggleSync(a.local_account_id, e.target.checked)}
+                        className="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50"
+                        aria-label={`Toggle sync for ${a.name}`}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -314,6 +382,7 @@ export default function SimplefinPage() {
                   <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">
                     Skipped
                   </th>
+                  <th className="px-4 py-3"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -325,6 +394,27 @@ export default function SimplefinPage() {
                     </td>
                     <td className="px-4 py-3 text-right text-gray-700">{s.enriched_rows}</td>
                     <td className="px-4 py-3 text-right text-gray-500">{s.skipped_duplicates}</td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex items-center justify-end gap-3">
+                        {s.enriched_rows > 0 && (
+                          <Link
+                            to={`/transactions?simplefin_sync_id=${s.id}`}
+                            className="text-indigo-600 hover:underline text-xs"
+                          >
+                            View transactions
+                          </Link>
+                        )}
+                        {s.status !== "in-progress" && (
+                          <button
+                            onClick={() => handleReEnrich(s.id)}
+                            disabled={reEnriching.has(s.id) || syncing}
+                            className="text-xs text-gray-500 hover:text-indigo-600 disabled:opacity-40"
+                          >
+                            Re-enrich
+                          </button>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>

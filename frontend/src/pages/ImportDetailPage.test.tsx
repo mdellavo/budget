@@ -23,6 +23,8 @@ const SAMPLE_DETAIL = {
     { month: "2025-02", count: 40 },
     { month: "2025-03", count: 27 },
   ],
+  low_confidence_count: 5,
+  suspicious_count: 2,
 };
 
 beforeEach(() => {
@@ -91,6 +93,42 @@ describe("ImportDetailPage", () => {
 
     const link = screen.getByText("View transactions →");
     expect(link.closest("a")).toHaveAttribute("href", "/transactions?import_id=42");
+  });
+
+  it("links low confidence card to filtered report when count > 0", async () => {
+    server.use(http.get("/api/imports/42/details", () => HttpResponse.json(SAMPLE_DETAIL)));
+    renderPage();
+
+    await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
+
+    const link = screen.getByText("5").closest("a");
+    expect(link).toHaveAttribute("href", "/low-confidence?import_id=42");
+  });
+
+  it("links suspicious card to filtered report when count > 0", async () => {
+    server.use(http.get("/api/imports/42/details", () => HttpResponse.json(SAMPLE_DETAIL)));
+    renderPage();
+
+    await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
+
+    const link = screen.getByText("2").closest("a");
+    expect(link).toHaveAttribute("href", "/suspicious?import_id=42");
+  });
+
+  it("renders static cards (no link) when counts are 0", async () => {
+    server.use(
+      http.get("/api/imports/42/details", () =>
+        HttpResponse.json({ ...SAMPLE_DETAIL, low_confidence_count: 0, suspicious_count: 0 })
+      )
+    );
+    renderPage();
+
+    await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
+
+    const lowConfCard = screen.getByText("Low confidence").closest("div");
+    expect(lowConfCard?.tagName).toBe("DIV");
+    const suspiciousCard = screen.getByText("Suspicious").closest("div");
+    expect(suspiciousCard?.tagName).toBe("DIV");
   });
 
   it("shows error message on API failure", async () => {

@@ -48,9 +48,11 @@ from .ai import (
 from .auth import create_access_token, get_current_user, verify_password
 from .database import get_db
 from .jobs import (  # noqa: F401 — re-exported so tests can still import from budget.main
+    _clean_sfin_string,
     parse_amount,
     parse_date,
     run_enrichment_job,
+    run_reenrichment_for_sync_job,
     run_reenrichment_job,
     run_simplefin_sync_job,
 )
@@ -1304,6 +1306,56 @@ async def list_accounts(
     }
 
 
+class UpdateAccountRequest(BaseModel):
+    name: str | None = None
+    institution: str | None = None
+    account_type: str | None = None
+    simplefin_sync_enabled: bool | None = None
+
+
+@app.patch("/accounts/{account_id}")
+async def update_account(
+    account_id: int,
+    body: UpdateAccountRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    aq = AccountQueries(db, user_id=current_user.id)
+    acct = await aq.update(
+        account_id,
+        name=body.name,
+        institution=body.institution,
+        account_type=body.account_type,
+        simplefin_sync_enabled=body.simplefin_sync_enabled,
+    )
+    if acct is None:
+        raise HTTPException(status_code=404, detail="Account not found")
+    await db.commit()
+    return {
+        "id": acct.id,
+        "name": acct.name,
+        "institution": acct.institution,
+        "account_type": acct.account_type,
+        "simplefin_sync_enabled": acct.simplefin_sync_enabled,
+        "created_at": acct.created_at.isoformat(),
+    }
+
+
+@app.delete("/accounts/{account_id}", status_code=204)
+async def delete_account(
+    account_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    aq = AccountQueries(db, user_id=current_user.id)
+    deleted = await aq.delete(account_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Account not found")
+    cache_q = AiSummaryCacheQueries(db, user_id=current_user.id)
+    await cache_q.invalidate_all()
+    await db.commit()
+
+
 @app.get("/imports")
 async def list_imports(
     filename: str | None = Query(
@@ -1536,6 +1588,7 @@ async def get_transaction_histogram(
     subcategory: str | None = Query(None),
     account: str | None = Query(None),
     import_id: int | None = Query(None),
+    simplefin_sync_id: int | None = Query(None),
     is_recurring: bool | None = Query(None),
     is_refund: bool | None = Query(None),
     is_international: bool | None = Query(None),
@@ -1562,6 +1615,7 @@ async def get_transaction_histogram(
         subcategory=subcategory,
         account=account,
         import_id=import_id,
+        simplefin_sync_id=simplefin_sync_id,
         is_recurring=is_recurring,
         is_refund=is_refund,
         is_international=is_international,
@@ -1602,6 +1656,9 @@ async def list_transactions(
     ),
     import_id: int | None = Query(
         None, description="Filter to transactions from a specific CSV import"
+    ),
+    simplefin_sync_id: int | None = Query(
+        None, description="Filter to transactions from a specific SimpleFIN sync"
     ),
     is_recurring: bool | None = Query(
         None, description="Filter by recurring flag (true/false)"
@@ -1656,6 +1713,7 @@ async def list_transactions(
         subcategory=subcategory,
         account=account,
         import_id=import_id,
+        simplefin_sync_id=simplefin_sync_id,
         is_recurring=is_recurring,
         is_refund=is_refund,
         is_international=is_international,
@@ -2739,6 +2797,26 @@ async def simplefin_sync_progress(
     }
 
 
+@app.post("/simplefin/syncs/{sync_id}/re-enrich")
+async def re_enrich_simplefin_sync(
+    sync_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    sfq = SimplefinQueries(db, user_id=current_user.id)
+    sync = await sfq.get_sync(sync_id)
+    if sync is None or sync.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Sync not found")
+    if sync.status == "in-progress":
+        raise HTTPException(status_code=409, detail="Sync is already being enriched")
+    await sfq.reset_for_reenrichment(sync_id)
+    await db.commit()
+    _enrichment_queue.enqueue(
+        run_reenrichment_for_sync_job, sync_id, current_user.id, job_timeout=1800
+    )
+    return {"status": "processing", "sync_id": sync_id}
+
+
 @app.get("/simplefin/accounts")
 async def simplefin_accounts(
     db: AsyncSession = Depends(get_db),
@@ -2766,18 +2844,21 @@ async def simplefin_accounts(
     accounts_out = []
     for sfin_acct in data.get("accounts", []):
         sfin_id = sfin_acct.get("id", "")
-        local = await aq.find_or_create_for_simplefin(
-            sfin_id,
-            sfin_acct.get("name", sfin_id),
-            sfin_acct.get("org", {}).get("name") if sfin_acct.get("org") else None,
+        acct_name = _clean_sfin_string(sfin_acct.get("name", sfin_id)) or sfin_id
+        institution = (
+            _clean_sfin_string(sfin_acct.get("org", {}).get("name"))
+            if sfin_acct.get("org")
+            else None
         )
+        local = await aq.find_or_create_for_simplefin(sfin_id, acct_name, institution)
         accounts_out.append(
             {
                 "sfin_id": sfin_id,
-                "name": sfin_acct.get("name", sfin_id),
+                "name": acct_name,
                 "balance": sfin_acct.get("balance"),
                 "local_account_id": local.id,
                 "local_account_name": local.name,
+                "sync_enabled": local.simplefin_sync_enabled,
             }
         )
     await db.commit()

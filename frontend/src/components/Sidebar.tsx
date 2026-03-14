@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
-import { listImports } from "../api/client";
+import { listImports, listSimplefinSyncs } from "../api/client";
 import { useAuth } from "../contexts/AuthContext";
 
 const OVERVIEW_NAV = { to: "/overview", label: "Overview", icon: "📊" };
@@ -51,12 +51,17 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
 export default function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const { user, logout } = useAuth();
   const [hasInProgress, setHasInProgress] = useState(false);
+  const [hasSyncInProgress, setHasSyncInProgress] = useState(false);
 
   useEffect(() => {
     async function check() {
       try {
-        const data = await listImports({ limit: 20, sort_by: "imported_at", sort_dir: "desc" });
-        setHasInProgress(data.items.some((i) => i.status === "in-progress"));
+        const [importData, syncData] = await Promise.all([
+          listImports({ limit: 20, sort_by: "imported_at", sort_dir: "desc" }),
+          listSimplefinSyncs(),
+        ]);
+        setHasInProgress(importData.items.some((i) => i.status === "in-progress"));
+        setHasSyncInProgress(syncData.items.some((s) => s.status === "in-progress"));
       } catch {
         // ignore transient errors
       }
@@ -91,6 +96,9 @@ export default function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose:
                   <span>{icon}</span>
                   {itemLabel}
                   {to === "/imports" && hasInProgress && (
+                    <span className="ml-auto h-3 w-3 rounded-full border-2 border-indigo-400 border-t-transparent animate-spin" />
+                  )}
+                  {to === "/simplefin" && hasSyncInProgress && (
                     <span className="ml-auto h-3 w-3 rounded-full border-2 border-indigo-400 border-t-transparent animate-spin" />
                   )}
                 </NavLink>

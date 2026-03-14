@@ -3,7 +3,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-from datetime import date, datetime
+import unicodedata
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
 import requests as _requests  # type: ignore[import-untyped]
@@ -33,6 +34,66 @@ from .query import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+_SAFE_CATEGORIES = frozenset(
+    (
+        "Lu",
+        "Ll",
+        "Lt",
+        "Lm",
+        "Lo",  # letters (all scripts)
+        "Nd",
+        "Nl",
+        "No",  # numbers
+        "Pc",
+        "Pd",
+        "Pe",
+        "Pf",
+        "Pi",
+        "Po",
+        "Ps",  # punctuation
+        "Zs",  # space separators
+        "Sc",  # currency symbols ($, €, £, …)
+    )
+)
+_SO_ALLOWLIST = {"\u00a9", "\u00ae", "\u2122"}  # ©, ®, ™
+
+
+def _clean_sfin_string(s: str | None) -> str | None:
+    """Keep only letters, numbers, punctuation, spaces, currency symbols, and ©/®/™.
+    Normalises to NFC first so composed and decomposed forms are treated the same.
+    Strips everything else — control chars, format chars, decorative/geometric symbols,
+    private-use, surrogates, combining marks not merged by NFC, etc."""
+    if not s:
+        return s
+    s = unicodedata.normalize("NFC", s)
+    cleaned = "".join(
+        ch
+        for ch in s
+        if unicodedata.category(ch) in _SAFE_CATEGORIES or ch in _SO_ALLOWLIST
+    )
+    return " ".join(cleaned.split()) or None
+
+
+def _parse_mmdd_date(mmdd: str, reference: date) -> date | None:
+    """Parse a MM/DD string extracted from a transaction description.
+
+    Uses the reference date's year, falling back to the prior year when the
+    resulting date would be more than 30 days in the future (e.g. a December
+    transaction that posts in January).
+    """
+    try:
+        parts = mmdd.strip().split("/")
+        if len(parts) != 2:
+            return None
+        month, day = int(parts[0]), int(parts[1])
+        candidate = date(reference.year, month, day)
+        if (candidate - reference).days > 30:
+            candidate = date(reference.year - 1, month, day)
+        return candidate
+    except (ValueError, OverflowError):
+        return None
 
 
 def _setup_worker_logging() -> None:
@@ -142,7 +203,7 @@ async def _run_enrichment(
     async def fetch_batch(batch, batch_num):
         async with AsyncSessionLocal() as db:
             eb = await EnrichmentBatchQueries(db).create(
-                csv_import_id, batch_num, len(batch)
+                batch_num, len(batch), csv_import_id=csv_import_id
             )
             batch_id = eb.id
             await db.commit()
@@ -398,7 +459,7 @@ async def _run_reenrichment_for_import(
     async def fetch_batch(batch, batch_num):
         async with AsyncSessionLocal() as db:
             eb = await EnrichmentBatchQueries(db).create(
-                csv_import_id, batch_num, len(batch)
+                batch_num, len(batch), csv_import_id=csv_import_id
             )
             batch_id = eb.id
             await db.commit()
@@ -518,6 +579,165 @@ async def _run_reenrichment_for_import(
     logger.info("Re-enrichment complete for csv_import_id=%d", csv_import_id)
 
 
+async def _run_reenrichment_for_sync(sync_id: int, user_id: int | None = None) -> None:
+    logger.info("Re-enrichment starting for simplefin_sync_id=%d", sync_id)
+
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(
+            select(
+                Transaction.id,
+                Transaction.raw_description,
+                Transaction.amount,
+                Transaction.date,
+            ).where(
+                Transaction.simplefin_sync_id == sync_id,
+                Transaction.raw_description.isnot(None),
+            )
+        )
+        rows = result.all()
+
+    if not rows:
+        async with AsyncSessionLocal() as db:
+            await SimplefinQueries(db).mark_sync_complete(sync_id)
+            await db.commit()
+        return
+
+    enrich_input = [
+        {
+            "index": i,
+            "description": r.raw_description,
+            "amount": str(r.amount),
+            "date": str(r.date),
+        }
+        for i, r in enumerate(rows)
+    ]
+    tx_ids = [r.id for r in rows]
+
+    batches = [
+        enrich_input[i : i + ENRICH_BATCH_SIZE]
+        for i in range(0, len(enrich_input), ENRICH_BATCH_SIZE)
+    ]
+    sem = asyncio.Semaphore(3)
+
+    async def fetch_batch(batch, batch_num):
+        async with AsyncSessionLocal() as db:
+            eb = await EnrichmentBatchQueries(db).create(
+                batch_num, len(batch), simplefin_sync_id=sync_id
+            )
+            batch_id = eb.id
+            await db.commit()
+
+        for attempt in range(1, 4):
+            async with sem:
+                try:
+                    results, input_tok, output_tok = await asyncio.to_thread(
+                        enricher._enrich_batch, batch, batch_num
+                    )
+                    async with AsyncSessionLocal() as db:
+                        await EnrichmentBatchQueries(db).complete(
+                            batch_id, input_tok, output_tok
+                        )
+                        await db.commit()
+                    return results
+                except Exception:
+                    if attempt == 3:
+                        async with AsyncSessionLocal() as db:
+                            await EnrichmentBatchQueries(db).fail(batch_id)
+                            await db.commit()
+                        raise
+                    logger.warning(
+                        "Re-enrich sync batch %d attempt %d failed for sync_id=%d",
+                        batch_num,
+                        attempt,
+                        sync_id,
+                        exc_info=True,
+                    )
+            await asyncio.sleep(2**attempt)
+
+    tasks = [
+        asyncio.create_task(fetch_batch(batch, i)) for i, batch in enumerate(batches)
+    ]
+
+    async with AsyncSessionLocal() as db:
+        mq = MerchantQueries(db, user_id=user_id)
+        cq = CategoryQueries(db, user_id=user_id)
+        sfq = SimplefinQueries(db, user_id=user_id)
+        merchant_cache: dict[str, tuple[int, bool]] = {}
+        category_cache: dict[str, int] = {}
+        subcategory_cache: dict[tuple, int] = {}
+
+        for coro in asyncio.as_completed(tasks):
+            try:
+                batch_results = await coro
+            except Exception:
+                logger.exception("Re-enrich sync batch failed for sync_id=%d", sync_id)
+                continue
+
+            for r in batch_results:
+                tx = await db.get(Transaction, tx_ids[r["index"]])
+                if tx is None:
+                    continue
+
+                mname = r.get("merchant_name")
+                if mname:
+                    tx.merchant_id = await mq.find_or_create_for_enrichment(
+                        mname,
+                        r.get("merchant_location"),
+                        merchant_cache,
+                        r.get("merchant_website"),
+                    )
+                else:
+                    tx.merchant_id = None
+
+                cname, scname = r.get("category"), r.get("subcategory")
+                if cname and scname:
+                    cid = await cq.find_or_create_for_enrichment(cname, category_cache)
+                    tx.subcategory_id = (
+                        await cq.find_or_create_subcategory_for_enrichment(
+                            cid, scname, subcategory_cache, r.get("need_want")
+                        )
+                    )
+                else:
+                    tx.subcategory_id = None
+
+                if r.get("description"):
+                    tx.description = r["description"]
+                tx.is_recurring = bool(r.get("is_recurring", False))
+                tx.confidence_score = r.get("confidence_score")
+                tx.suspicious_score = r.get("suspicious_score")
+                tx.suspicious_reason = r.get("suspicious_reason")
+
+                actual_date_str = r.get("actual_date")
+                if actual_date_str:
+                    parsed_date = _parse_mmdd_date(actual_date_str, tx.date)
+                    if parsed_date is not None:
+                        tx.date = parsed_date
+
+            await db.commit()
+            await sfq.increment_sync_enriched(sync_id, len(batch_results))
+            await db.commit()
+
+    async with AsyncSessionLocal() as db:
+        await SimplefinQueries(db).mark_sync_complete(sync_id)
+        await db.commit()
+
+    if user_id is not None:
+        async with AsyncSessionLocal() as db:
+            await AiSummaryCacheQueries(db, user_id=user_id).invalidate_all()
+            await db.commit()
+
+    logger.info("Re-enrichment complete for simplefin_sync_id=%d", sync_id)
+
+
+def run_reenrichment_for_sync_job(sync_id: int, user_id: int | None = None) -> None:
+    _setup_worker_logging()
+    try:
+        asyncio.run(_run_reenrichment_for_sync(sync_id, user_id))
+    except Exception:
+        logger.exception("run_reenrichment_for_sync_job failed for sync_id=%d", sync_id)
+        raise
+
+
 def run_enrichment_job(
     enrich_input: list[dict],
     rows: list[dict],
@@ -574,13 +794,16 @@ async def _run_simplefin_sync(
             logger.error("SimpleFIN connection %d not found", connection_id)
             return
         access_url = conn.access_url
-        start_date = conn.last_cursor
+        if conn.last_cursor is not None:
+            start_date = conn.last_cursor
+        else:
+            # First sync: request last 6 months of history
+            six_months_ago = datetime.now(timezone.utc) - timedelta(days=183)
+            start_date = int(six_months_ago.timestamp())
 
     # Build request URL
     accounts_url = f"{access_url}/accounts"
-    params: dict[str, str] = {}
-    if start_date is not None:
-        params["start-date"] = str(start_date)
+    params: dict[str, str] = {"start-date": str(start_date)}
 
     # Redact credentials from the URL for logging (access URLs contain a token in the path)
     try:
@@ -638,14 +861,24 @@ async def _run_simplefin_sync(
         aq = AccountQueries(db, user_id=user_id)
         for sfin_acct in sfin_accounts:
             sfin_id = sfin_acct.get("id", "")
-            acct_name = sfin_acct.get("name", sfin_id)
+            acct_name = _clean_sfin_string(sfin_acct.get("name", sfin_id)) or sfin_id
             institution = (
-                sfin_acct.get("org", {}).get("name") if sfin_acct.get("org") else None
+                _clean_sfin_string(sfin_acct.get("org", {}).get("name"))
+                if sfin_acct.get("org")
+                else None
             )
             account = await aq.find_or_create_for_simplefin(
                 sfin_id, acct_name, institution
             )
             tx_list = sfin_acct.get("transactions", [])
+            if not account.simplefin_sync_enabled:
+                logger.info(
+                    "  account %r (%s): sync disabled, skipping %d transaction(s)",
+                    acct_name,
+                    sfin_id,
+                    len(tx_list),
+                )
+                continue
             logger.info(
                 "  account %r (%s): %d transaction(s)", acct_name, sfin_id, len(tx_list)
             )
@@ -713,7 +946,9 @@ async def _run_simplefin_sync(
     # Build enrich_input list
     enrich_input = []
     for i, (acct_id, tx) in enumerate(new_transactions):
-        desc = tx.get("description") or tx.get("id", "")
+        desc = _clean_sfin_string(tx.get("description") or tx.get("id", "")) or tx.get(
+            "id", ""
+        )
         amount = str(tx.get("amount", "0"))
         posted = tx.get("posted", 0)
         tx_date_str = (
@@ -731,17 +966,24 @@ async def _run_simplefin_sync(
     ]
     sem = asyncio.Semaphore(3)
 
-    async def fetch_batch(batch: list[dict], batch_num: int) -> list[dict]:
+    async def fetch_batch(
+        batch: list[dict], batch_num: int
+    ) -> tuple[int, list[dict], int, int]:
         for attempt in range(1, 4):
             async with sem:
                 try:
-                    results, _in_tok, _out_tok = await asyncio.to_thread(
+                    results, in_tok, out_tok = await asyncio.to_thread(
                         enricher._enrich_batch, batch, batch_num
                     )
-                    return results  # type: ignore[return-value]
+                    return batch_num, results, in_tok, out_tok  # type: ignore[return-value]
                 except Exception:
                     if attempt == 3:
-                        raise
+                        logger.warning(
+                            "SimpleFIN enrich batch %d failed",
+                            batch_num,
+                            exc_info=True,
+                        )
+                        return batch_num, [], 0, 0
                     logger.warning(
                         "SimpleFIN enrich batch %d attempt %d failed, retrying…",
                         batch_num,
@@ -749,7 +991,7 @@ async def _run_simplefin_sync(
                         exc_info=True,
                     )
             await asyncio.sleep(2**attempt)
-        return []
+        return batch_num, [], 0, 0
 
     tasks = [
         asyncio.create_task(fetch_batch(batch, i)) for i, batch in enumerate(batches)
@@ -767,18 +1009,29 @@ async def _run_simplefin_sync(
         mq = MerchantQueries(db, user_id=user_id)
         cq = CategoryQueries(db, user_id=user_id)
         sfq = SimplefinQueries(db, user_id=user_id)
+        bq = EnrichmentBatchQueries(db, user_id=user_id)
         merchant_cache: dict[str, tuple[int, bool]] = {}
         category_cache: dict[str, int] = {}
         subcategory_cache: dict[tuple, int] = {}
 
         for coro in asyncio.as_completed(tasks):
             try:
-                batch_results = await coro
+                batch_num_r, batch_results, in_tok, out_tok = await coro
             except Exception:
                 logger.exception(
                     "A SimpleFIN enrich batch failed for sync_id=%d", sync_id
                 )
                 continue
+
+            batch_rec = await bq.create(
+                batch_num_r,
+                len(batches[batch_num_r]),
+                simplefin_sync_id=sync_id,
+            )
+            if in_tok or out_tok:
+                await bq.complete(batch_rec.id, in_tok, out_tok)
+            else:
+                await bq.fail(batch_rec.id)
 
             for r in batch_results:
                 idx = r["index"]
@@ -794,6 +1047,17 @@ async def _run_simplefin_sync(
                 except (ValueError, InvalidOperation) as e:
                     logger.warning("SimpleFIN tx parse error: %s", e)
                     continue
+
+                actual_date_str = r.get("actual_date")
+                if actual_date_str:
+                    parsed_date = _parse_mmdd_date(actual_date_str, tx_date)
+                    if parsed_date is not None:
+                        logger.debug(
+                            "SimpleFIN tx date overridden from description: %s → %s",
+                            tx_date,
+                            parsed_date,
+                        )
+                        tx_date = parsed_date
 
                 mname = r.get("merchant_name")
                 mlocation = r.get("merchant_location")
@@ -821,7 +1085,9 @@ async def _run_simplefin_sync(
                         category_id, scname, subcategory_cache, need_want
                     )
 
-                raw_description = tx.get("description") or tx.get("id", "")
+                raw_description = _clean_sfin_string(
+                    tx.get("description") or tx.get("id", "")
+                ) or tx.get("id", "")
                 description = r.get("description") or raw_description
                 is_recurring = bool(r.get("is_recurring", False))
                 is_refund = bool(r.get("is_refund", False))

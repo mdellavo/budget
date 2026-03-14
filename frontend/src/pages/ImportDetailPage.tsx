@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getImportDetails } from "../api/client";
+import HelpIcon from "../components/HelpIcon";
 import { formatCurrency } from "../lib/format";
 import type { ImportDetail } from "../types";
 import type { Data, Layout, Config } from "plotly.js";
@@ -121,9 +122,12 @@ export default function ImportDetailPage() {
 
       <div className="flex items-start gap-3 mb-6 flex-wrap">
         <div className="flex-1 min-w-0">
-          <h1 className="text-xl font-semibold text-gray-900 font-mono break-all">
-            {data.filename}
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-semibold text-gray-900 font-mono break-all">
+              {data.filename}
+            </h1>
+            <HelpIcon section="imports" />
+          </div>
           {data.account_name && <p className="text-sm text-gray-500 mt-0.5">{data.account_name}</p>}
           <p className="text-xs text-gray-400 mt-0.5">
             Imported {new Date(data.imported_at).toLocaleString()}
@@ -160,6 +164,40 @@ export default function ImportDetailPage() {
             {data.skipped_duplicates}
           </p>
         </div>
+
+        {data.low_confidence_count > 0 ? (
+          <Link
+            to={`/low-confidence?import_id=${data.id}`}
+            className="bg-white rounded-md border border-amber-200 shadow-sm p-4 hover:bg-amber-50 transition-colors"
+          >
+            <p className="text-xs text-gray-500 mb-1">Low confidence</p>
+            <p className="text-2xl font-semibold tabular-nums text-amber-600">
+              {data.low_confidence_count}
+            </p>
+          </Link>
+        ) : (
+          <div className="bg-white rounded-md border border-gray-200 shadow-sm p-4">
+            <p className="text-xs text-gray-500 mb-1">Low confidence</p>
+            <p className="text-2xl font-semibold tabular-nums text-gray-400">0</p>
+          </div>
+        )}
+
+        {data.suspicious_count > 0 ? (
+          <Link
+            to={`/suspicious?import_id=${data.id}`}
+            className="bg-white rounded-md border border-red-200 shadow-sm p-4 hover:bg-red-50 transition-colors"
+          >
+            <p className="text-xs text-gray-500 mb-1">Suspicious</p>
+            <p className="text-2xl font-semibold tabular-nums text-red-600">
+              {data.suspicious_count}
+            </p>
+          </Link>
+        ) : (
+          <div className="bg-white rounded-md border border-gray-200 shadow-sm p-4">
+            <p className="text-xs text-gray-500 mb-1">Suspicious</p>
+            <p className="text-2xl font-semibold tabular-nums text-gray-400">0</p>
+          </div>
+        )}
       </div>
 
       {/* Histogram */}

@@ -1,39 +1,227 @@
 import { useState, useEffect } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { listTransactions } from "../api/client";
+import HelpIcon from "../components/HelpIcon";
 import { formatCurrency, amountColor } from "../lib/format";
 import type { TransactionItem } from "../types";
 
+const EMPTY_FILTERS = {
+  dateFrom: "",
+  dateTo: "",
+  description: "",
+  account: "",
+  amountMin: "",
+  amountMax: "",
+  category: "",
+};
+
 export default function SuspiciousPage() {
-  const [transactions, setTransactions] = useState<TransactionItem[] | null>(null);
+  const [searchParams] = useSearchParams();
+  const importId = searchParams.get("import_id")
+    ? Number(searchParams.get("import_id"))
+    : undefined;
+
+  const [filterForm, setFilterForm] = useState(EMPTY_FILTERS);
+  const [activeFilters, setActiveFilters] = useState(EMPTY_FILTERS);
+
+  const [pages, setPages] = useState<TransactionItem[][]>([]);
+  const [nextCursor, setNextCursor] = useState<number | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [totalCount, setTotalCount] = useState(0);
+
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const allRows = pages.flat();
+
   useEffect(() => {
-    listTransactions({ suspicious: true, limit: 500, sort_by: "date", sort_dir: "desc" })
+    setLoading(true);
+    setError(null);
+    setPages([]);
+    setNextCursor(null);
+    listTransactions({
+      suspicious: true,
+      limit: 50,
+      sort_by: "date",
+      sort_dir: "desc",
+      ...(importId !== undefined && { import_id: importId }),
+      ...(activeFilters.dateFrom && { date_from: activeFilters.dateFrom }),
+      ...(activeFilters.dateTo && { date_to: activeFilters.dateTo }),
+      ...(activeFilters.description && { description: activeFilters.description }),
+      ...(activeFilters.account && { account: activeFilters.account }),
+      ...(activeFilters.amountMin && { amount_min: activeFilters.amountMin }),
+      ...(activeFilters.amountMax && { amount_max: activeFilters.amountMax }),
+      ...(activeFilters.category && { category: activeFilters.category }),
+    })
       .then((res) => {
-        const sorted = [...res.items].sort(
-          (a, b) => (b.suspicious_score ?? 0) - (a.suspicious_score ?? 0)
-        );
-        setTransactions(sorted);
+        setPages([res.items]);
+        setNextCursor(res.next_cursor);
+        setHasMore(res.has_more);
+        setTotalCount(res.total_count);
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to load"))
       .finally(() => setLoading(false));
-  }, []);
+  }, [activeFilters, importId]);
+
+  async function loadMore() {
+    if (!nextCursor) return;
+    setLoadingMore(true);
+    try {
+      const res = await listTransactions({
+        suspicious: true,
+        limit: 50,
+        sort_by: "date",
+        sort_dir: "desc",
+        after: nextCursor,
+        ...(importId !== undefined && { import_id: importId }),
+        ...(activeFilters.dateFrom && { date_from: activeFilters.dateFrom }),
+        ...(activeFilters.dateTo && { date_to: activeFilters.dateTo }),
+        ...(activeFilters.description && { description: activeFilters.description }),
+        ...(activeFilters.account && { account: activeFilters.account }),
+        ...(activeFilters.amountMin && { amount_min: activeFilters.amountMin }),
+        ...(activeFilters.amountMax && { amount_max: activeFilters.amountMax }),
+        ...(activeFilters.category && { category: activeFilters.category }),
+      });
+      setPages((prev) => [...prev, res.items]);
+      setNextCursor(res.next_cursor);
+      setHasMore(res.has_more);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Load more failed");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  function handleApply(e: React.FormEvent) {
+    e.preventDefault();
+    setActiveFilters({ ...filterForm });
+  }
+
+  function handleClear() {
+    setFilterForm(EMPTY_FILTERS);
+    setActiveFilters(EMPTY_FILTERS);
+  }
+
+  const filtersActive = Object.values(activeFilters).some(Boolean);
 
   return (
     <div className="p-4 md:p-6 max-w-6xl mx-auto">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">Suspicious Transactions</h1>
+      <div className="mb-4">
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-bold text-gray-900">Suspicious Transactions</h1>
+          <HelpIcon section="suspicious" />
+        </div>
         <p className="mt-1 text-sm text-gray-500">
           Transactions Claude flagged as potentially anomalous (score &ge; 50). Review and add notes
           as needed.
         </p>
-        {transactions && transactions.length > 0 && (
+        {importId !== undefined && (
+          <p className="mt-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-1.5 inline-flex items-center gap-2">
+            Filtered to import #{importId}.{" "}
+            <Link to="/suspicious" className="underline hover:text-red-900">
+              View all →
+            </Link>
+          </p>
+        )}
+        {!loading && (
           <p className="mt-1 text-sm font-medium text-red-600">
-            {transactions.length} transaction{transactions.length !== 1 ? "s" : ""} flagged
+            {totalCount} transaction{totalCount !== 1 ? "s" : ""} flagged
+            {filtersActive && " (filtered)"}
           </p>
         )}
       </div>
+
+      <form
+        onSubmit={handleApply}
+        className="mb-4 flex flex-wrap gap-2 items-end bg-white border border-gray-200 rounded-md shadow-sm p-3"
+      >
+        <div className="flex flex-col gap-1">
+          <label className="text-xs text-gray-500">From</label>
+          <input
+            type="date"
+            value={filterForm.dateFrom}
+            onChange={(e) => setFilterForm((f) => ({ ...f, dateFrom: e.target.value }))}
+            className="border border-gray-300 rounded px-2 py-1 text-sm focus:ring-1 focus:ring-indigo-500"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-xs text-gray-500">To</label>
+          <input
+            type="date"
+            value={filterForm.dateTo}
+            onChange={(e) => setFilterForm((f) => ({ ...f, dateTo: e.target.value }))}
+            className="border border-gray-300 rounded px-2 py-1 text-sm focus:ring-1 focus:ring-indigo-500"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-xs text-gray-500">Description</label>
+          <input
+            type="text"
+            value={filterForm.description}
+            onChange={(e) => setFilterForm((f) => ({ ...f, description: e.target.value }))}
+            placeholder="Search…"
+            className="w-40 border border-gray-300 rounded px-2 py-1 text-sm focus:ring-1 focus:ring-indigo-500"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-xs text-gray-500">Account</label>
+          <input
+            type="text"
+            value={filterForm.account}
+            onChange={(e) => setFilterForm((f) => ({ ...f, account: e.target.value }))}
+            placeholder="Account…"
+            className="w-36 border border-gray-300 rounded px-2 py-1 text-sm focus:ring-1 focus:ring-indigo-500"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-xs text-gray-500">Amount min</label>
+          <input
+            type="number"
+            value={filterForm.amountMin}
+            onChange={(e) => setFilterForm((f) => ({ ...f, amountMin: e.target.value }))}
+            placeholder="−999"
+            className="w-24 border border-gray-300 rounded px-2 py-1 text-sm focus:ring-1 focus:ring-indigo-500"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-xs text-gray-500">Amount max</label>
+          <input
+            type="number"
+            value={filterForm.amountMax}
+            onChange={(e) => setFilterForm((f) => ({ ...f, amountMax: e.target.value }))}
+            placeholder="999"
+            className="w-24 border border-gray-300 rounded px-2 py-1 text-sm focus:ring-1 focus:ring-indigo-500"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-xs text-gray-500">Category</label>
+          <input
+            type="text"
+            value={filterForm.category}
+            onChange={(e) => setFilterForm((f) => ({ ...f, category: e.target.value }))}
+            placeholder="Category…"
+            className="w-36 border border-gray-300 rounded px-2 py-1 text-sm focus:ring-1 focus:ring-indigo-500"
+          />
+        </div>
+        <div className="flex gap-2 self-end">
+          <button
+            type="submit"
+            className="px-3 py-1.5 text-sm font-medium text-white bg-indigo-600 rounded hover:bg-indigo-700"
+          >
+            Apply
+          </button>
+          {filtersActive && (
+            <button
+              type="button"
+              onClick={handleClear}
+              className="px-3 py-1.5 text-sm text-gray-600 border border-gray-300 rounded hover:bg-gray-50"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      </form>
 
       {loading && <div className="text-sm text-gray-500">Loading…</div>}
 
@@ -43,7 +231,7 @@ export default function SuspiciousPage() {
         </div>
       )}
 
-      {!loading && !error && transactions !== null && transactions.length === 0 && (
+      {!loading && !error && allRows.length === 0 && (
         <div className="text-center py-16 text-gray-400">
           <div className="text-4xl mb-3">✓</div>
           <div className="text-sm font-medium">
@@ -53,51 +241,69 @@ export default function SuspiciousPage() {
         </div>
       )}
 
-      {transactions && transactions.length > 0 && (
-        <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-gray-200 text-xs text-gray-500 uppercase tracking-wide bg-gray-50">
-                  <th className="px-4 py-2 text-left">Score</th>
-                  <th className="px-4 py-2 text-left">Date</th>
-                  <th className="px-4 py-2 text-left">Account</th>
-                  <th className="px-4 py-2 text-left">Description</th>
-                  <th className="px-4 py-2 text-right">Amount</th>
-                  <th className="px-4 py-2 text-left">Category</th>
-                  <th className="px-4 py-2 text-left">Reason</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {transactions.map((tx) => (
-                  <tr key={tx.id} className="hover:bg-gray-50">
-                    <td className="px-4 py-2">
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-red-50 text-red-700">
-                        {tx.suspicious_score}/100
-                      </span>
-                    </td>
-                    <td className="px-4 py-2 text-gray-500 whitespace-nowrap">{tx.date}</td>
-                    <td className="px-4 py-2 text-gray-500 whitespace-nowrap">{tx.account}</td>
-                    <td className="px-4 py-2 text-gray-900 max-w-xs truncate">{tx.description}</td>
-                    <td className={`px-4 py-2 text-right font-mono ${amountColor(tx.amount)}`}>
-                      {formatCurrency(tx.amount)}
-                    </td>
-                    <td className="px-4 py-2 text-gray-700">
-                      {tx.category
-                        ? tx.subcategory
-                          ? `${tx.category} / ${tx.subcategory}`
-                          : tx.category
-                        : "—"}
-                    </td>
-                    <td className="px-4 py-2 text-gray-400 text-xs max-w-xs">
-                      {tx.suspicious_reason ?? "—"}
-                    </td>
+      {allRows.length > 0 && (
+        <>
+          <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-gray-200 text-xs text-gray-500 uppercase tracking-wide bg-gray-50">
+                    <th className="px-4 py-2 text-left">Score</th>
+                    <th className="px-4 py-2 text-left">Date</th>
+                    <th className="px-4 py-2 text-left">Account</th>
+                    <th className="px-4 py-2 text-left">Description</th>
+                    <th className="px-4 py-2 text-right">Amount</th>
+                    <th className="px-4 py-2 text-left">Category</th>
+                    <th className="px-4 py-2 text-left">Reason</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-gray-50">
+                  {allRows.map((tx) => (
+                    <tr key={tx.id} className="hover:bg-gray-50">
+                      <td className="px-4 py-2">
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-red-50 text-red-700">
+                          {tx.suspicious_score}/100
+                        </span>
+                      </td>
+                      <td className="px-4 py-2 text-gray-500 whitespace-nowrap">{tx.date}</td>
+                      <td className="px-4 py-2 text-gray-500 whitespace-nowrap">{tx.account}</td>
+                      <td className="px-4 py-2 text-gray-900 max-w-xs truncate">
+                        {tx.description}
+                      </td>
+                      <td className={`px-4 py-2 text-right font-mono ${amountColor(tx.amount)}`}>
+                        {formatCurrency(tx.amount)}
+                      </td>
+                      <td className="px-4 py-2 text-gray-700">
+                        {tx.category
+                          ? tx.subcategory
+                            ? `${tx.category} / ${tx.subcategory}`
+                            : tx.category
+                          : "—"}
+                      </td>
+                      <td className="px-4 py-2 text-gray-400 text-xs max-w-xs">
+                        {tx.suspicious_reason ?? "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
+          {hasMore && (
+            <div className="mt-4 text-center">
+              <button
+                type="button"
+                onClick={loadMore}
+                disabled={loadingMore}
+                className="px-4 py-2 text-sm font-medium text-indigo-600 border border-indigo-300 rounded hover:bg-indigo-50 disabled:opacity-50"
+              >
+                {loadingMore
+                  ? "Loading…"
+                  : `Load more (showing ${allRows.length} of ${totalCount})`}
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

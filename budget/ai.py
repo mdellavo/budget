@@ -151,6 +151,8 @@ Field rules:
   purchase=card/ACH at merchant; fee=bank/service fee; atm=cash withdrawal (not ATM fee)
 - merchant_location: "City, ST" or "City, Country" only if explicitly in description; null otherwise.
 - merchant_website: Bare domain e.g. "netflix.com"; null if unknown.
+- actual_date: If the description contains a date in MM/DD format (e.g. "04/15" or "4/15"), \
+  extract it as "MM/DD". Otherwise null. Used to correct posting delays on bank feeds.
 - card_number: Digits from "CARD XXXX NNNN" pattern; null if absent.
 - suggested_tags: 0–3 lowercase tags if clearly applicable: work-expense, tax-deductible, \
   reimbursable, home-office, travel, health, gift, subscription, cash. Empty array otherwise.
@@ -204,6 +206,10 @@ ENRICHMENT_SCHEMA = {
                     "description": {"type": "string"},
                     "category": {"type": ["string", "null"]},
                     "subcategory": {"type": ["string", "null"]},
+                    "actual_date": {
+                        "type": ["string", "null"],
+                        "description": 'Date found in the description in MM/DD format e.g. "04/15". null if absent.',
+                    },
                     "card_number": {"type": ["string", "null"]},
                     "need_want": {
                         "type": "string",
@@ -242,6 +248,7 @@ ENRICHMENT_SCHEMA = {
                     "subcategory",
                     "card_number",
                     "need_want",
+                    "actual_date",
                     "confidence_score",
                     "suspicious_score",
                     "suspicious_reason",

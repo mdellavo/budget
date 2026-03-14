@@ -1,4 +1,5 @@
 import type {
+  Account,
   AccountsResponse,
   AiSummaryDebugResponse,
   BudgetItem,
@@ -29,6 +30,7 @@ import type {
   TransactionHistogramResponse,
   TransactionItem,
   TransactionsResponse,
+  UpdateAccountPayload,
   WizardResponse,
   YearListResponse,
   YearlyReport,
@@ -124,6 +126,7 @@ export interface TransactionFilters {
   subcategory?: string;
   account?: string;
   import_id?: number;
+  simplefin_sync_id?: number;
   is_recurring?: boolean;
   is_refund?: boolean;
   is_international?: boolean;
@@ -254,6 +257,35 @@ export async function listAccounts(filters: AccountFilters = {}): Promise<Accoun
   return handleResponse<AccountsResponse>(
     await fetch(`${BASE}/accounts${qs ? `?${qs}` : ""}`, { headers: authHeaders() })
   );
+}
+
+export async function updateAccount(id: number, payload: UpdateAccountPayload): Promise<Account> {
+  return handleResponse<Account>(
+    await fetch(`${BASE}/accounts/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify(payload),
+    })
+  );
+}
+
+export async function deleteAccount(id: number): Promise<void> {
+  const res = await fetch(`${BASE}/accounts/${id}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  });
+  if (res.status === 401) {
+    handle401();
+    throw new ApiResponseError(401, "Unauthorized");
+  }
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      detail = body.detail ?? detail;
+    } catch {} // eslint-disable-line no-empty
+    throw new ApiResponseError(res.status, detail);
+  }
 }
 
 export interface ImportFilters {
@@ -860,8 +892,32 @@ export async function listSimplefinSyncs(): Promise<SimplefinSyncsResponse> {
   );
 }
 
+export async function reEnrichSimplefinSync(
+  syncId: number
+): Promise<{ status: string; sync_id: number }> {
+  return handleResponse(
+    await fetch(`${BASE}/simplefin/syncs/${syncId}/re-enrich`, {
+      method: "POST",
+      headers: authHeaders(),
+    })
+  );
+}
+
 export async function listSimplefinAccounts(): Promise<SimplefinAccountsResponse> {
   return handleResponse<SimplefinAccountsResponse>(
     await fetch(`${BASE}/simplefin/accounts`, { headers: authHeaders() })
+  );
+}
+
+export async function setSimplefinAccountSyncEnabled(
+  accountId: number,
+  enabled: boolean
+): Promise<void> {
+  await handleResponse(
+    await fetch(`${BASE}/accounts/${accountId}`, {
+      method: "PATCH",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ simplefin_sync_enabled: enabled }),
+    })
   );
 }

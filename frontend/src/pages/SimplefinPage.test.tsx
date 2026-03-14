@@ -112,6 +112,117 @@ describe("SimplefinPage", () => {
     vi.unstubAllGlobals();
   });
 
+  it("resumes polling and shows progress bar when navigating to page mid-sync", async () => {
+    server.use(
+      http.get("/api/simplefin/connection", () =>
+        HttpResponse.json({
+          connected: true,
+          created_at: "2026-03-01T10:00:00",
+          last_synced_at: null,
+        })
+      ),
+      http.get("/api/simplefin/syncs", () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: 5,
+              synced_at: "2026-03-14T10:00:00",
+              row_count: 20,
+              enriched_rows: 5,
+              skipped_duplicates: 0,
+              status: "in-progress",
+            },
+          ],
+        })
+      ),
+      http.get("/api/simplefin/sync/:id/progress", () =>
+        HttpResponse.json({
+          sync_id: 5,
+          row_count: 20,
+          enriched_rows: 5,
+          skipped_duplicates: 0,
+          status: "in-progress",
+          complete: false,
+        })
+      )
+    );
+    renderPage();
+    await screen.findByText("Sync Progress");
+  });
+
+  it("shows linked accounts with sync toggle", async () => {
+    server.use(
+      http.get("/api/simplefin/connection", () =>
+        HttpResponse.json({
+          connected: true,
+          created_at: "2026-03-01T10:00:00",
+          last_synced_at: "2026-03-02T12:00:00",
+        })
+      ),
+      http.get("/api/simplefin/accounts", () =>
+        HttpResponse.json({
+          accounts: [
+            {
+              sfin_id: "sfin-1",
+              name: "ACME Checking",
+              balance: "1234.56",
+              local_account_id: 1,
+              local_account_name: "My Checking",
+              sync_enabled: true,
+            },
+          ],
+        })
+      )
+    );
+    renderPage();
+    await screen.findByText("Linked Accounts");
+    expect(screen.getByText("ACME Checking")).toBeInTheDocument();
+    const checkbox = screen.getByRole("checkbox", { name: "Toggle sync for ACME Checking" });
+    expect(checkbox).toBeChecked();
+  });
+
+  it("toggle sync calls PATCH /accounts/:id", async () => {
+    let patchBody: unknown = null;
+    server.use(
+      http.get("/api/simplefin/connection", () =>
+        HttpResponse.json({
+          connected: true,
+          created_at: "2026-03-01T10:00:00",
+          last_synced_at: "2026-03-02T12:00:00",
+        })
+      ),
+      http.get("/api/simplefin/accounts", () =>
+        HttpResponse.json({
+          accounts: [
+            {
+              sfin_id: "sfin-1",
+              name: "Savings",
+              balance: null,
+              local_account_id: 7,
+              local_account_name: "Savings",
+              sync_enabled: true,
+            },
+          ],
+        })
+      ),
+      http.patch("/api/accounts/:id", async ({ request }) => {
+        patchBody = await request.json();
+        return HttpResponse.json({
+          id: 7,
+          name: "Savings",
+          institution: null,
+          account_type: null,
+          simplefin_sync_enabled: false,
+          created_at: "2026-03-01T10:00:00",
+        });
+      })
+    );
+    renderPage();
+    const checkbox = await screen.findByRole("checkbox", { name: "Toggle sync for Savings" });
+    await userEvent.click(checkbox);
+    await waitFor(() => expect(patchBody).toEqual({ simplefin_sync_enabled: false }));
+  });
+
   it("shows sync history table when syncs exist", async () => {
     server.use(
       http.get("/api/simplefin/syncs", () =>

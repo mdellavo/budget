@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { getAiSummaryDebug, getEnrichmentDebug } from "../api/client";
+import HelpIcon from "../components/HelpIcon";
 import type {
   AiSummaryDebugResponse,
   AiSummaryTypeStats,
   BatchItem,
   EnrichmentDebugResponse,
   ImportBatchSummary,
+  SimplefinSyncBatchSummary,
 } from "../types";
 
 // Enrichment: claude-sonnet-4-6 pricing
@@ -145,6 +147,59 @@ function ImportRow({ imp }: { imp: ImportBatchSummary }) {
   );
 }
 
+function SimplefinSyncRow({ sync }: { sync: SimplefinSyncBatchSummary }) {
+  const [expanded, setExpanded] = useState(false);
+  const cost = calcCost(sync.total_input_tokens, sync.total_output_tokens);
+  const label = new Date(sync.synced_at).toLocaleString();
+
+  return (
+    <>
+      <tr
+        className="border-t border-gray-200 hover:bg-gray-50 cursor-pointer"
+        onClick={() => setExpanded((e) => !e)}
+      >
+        <td className="px-4 py-3 font-medium text-gray-800 max-w-xs truncate" title={label}>
+          <span className="mr-2 text-gray-400">{expanded ? "▾" : "▸"}</span>
+          {label}
+        </td>
+        <td className="px-4 py-3 text-gray-600 text-sm">
+          {new Date(sync.synced_at).toLocaleDateString()}
+        </td>
+        <td className="px-4 py-3 text-center">
+          <span
+            className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${
+              sync.status === "complete"
+                ? "bg-green-100 text-green-700"
+                : sync.status === "failed"
+                  ? "bg-red-100 text-red-700"
+                  : "bg-yellow-100 text-yellow-700"
+            }`}
+          >
+            {sync.status}
+          </span>
+        </td>
+        <td className="px-4 py-3 text-right text-gray-600">{sync.row_count}</td>
+        <td className="px-4 py-3 text-right text-gray-600">{sync.batch_count}</td>
+        <td className="px-4 py-3 text-right text-gray-600">{formatNum(sync.total_input_tokens)}</td>
+        <td className="px-4 py-3 text-right text-gray-600">
+          {formatNum(sync.total_output_tokens)}
+        </td>
+        <td className="px-4 py-3 text-right font-medium text-gray-800">{formatCost(cost)}</td>
+        <td className="px-4 py-3 text-right text-gray-600">
+          {formatCostPerRow(cost, sync.row_count)}
+        </td>
+      </tr>
+      {expanded && (
+        <tr>
+          <td colSpan={9} className="bg-gray-50 border-b border-gray-200">
+            <BatchSubTable batches={sync.batches} />
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
 function SummaryTypeRow({ row }: { row: AiSummaryTypeStats }) {
   const cost = calcHaikuCost(row.total_input_tokens, row.total_output_tokens);
   const avgCost = row.count > 0 ? cost / row.count : 0;
@@ -182,7 +237,8 @@ export default function DebugPage() {
     ? calcCost(enrichData.total_input_tokens, enrichData.total_output_tokens)
     : 0;
   const totalRows = enrichData
-    ? enrichData.imports.reduce((sum, imp) => sum + imp.row_count, 0)
+    ? enrichData.imports.reduce((sum, imp) => sum + imp.row_count, 0) +
+      enrichData.simplefin_syncs.reduce((sum, s) => sum + s.row_count, 0)
     : 0;
 
   const summaryTotalCost = summaryData
@@ -193,7 +249,10 @@ export default function DebugPage() {
 
   return (
     <div className="p-6 max-w-6xl mx-auto">
-      <h1 className="text-2xl font-bold text-gray-900 mb-6">API Usage Debug</h1>
+      <div className="flex items-center gap-2 mb-6">
+        <h1 className="text-2xl font-bold text-gray-900">API Usage Debug</h1>
+        <HelpIcon section="debug" />
+      </div>
 
       {loading && <p className="text-gray-500">Loading…</p>}
       {error && <p className="text-red-600">{error}</p>}
@@ -247,12 +306,13 @@ export default function DebugPage() {
             </div>
           </div>
 
+          <h3 className="text-sm font-semibold text-gray-700 mb-2">CSV Imports</h3>
           {enrichData.imports.length === 0 ? (
-            <div className="bg-white rounded-lg border border-gray-200 p-8 text-center text-gray-500 mb-8">
-              No enrichment batches recorded yet. Import a CSV to see data here.
+            <div className="bg-white rounded-lg border border-gray-200 p-8 text-center text-gray-500 mb-4">
+              No CSV enrichment batches recorded yet. Import a CSV to see data here.
             </div>
           ) : (
-            <div className="bg-white rounded-lg border border-gray-200 overflow-hidden mb-8">
+            <div className="bg-white rounded-lg border border-gray-200 overflow-hidden mb-4">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="bg-gray-50 text-gray-500 text-xs uppercase">
@@ -270,6 +330,36 @@ export default function DebugPage() {
                 <tbody>
                   {enrichData.imports.map((imp) => (
                     <ImportRow key={imp.id} imp={imp} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <h3 className="text-sm font-semibold text-gray-700 mb-2 mt-4">SimpleFIN Syncs</h3>
+          {enrichData.simplefin_syncs.length === 0 ? (
+            <div className="bg-white rounded-lg border border-gray-200 p-8 text-center text-gray-500 mb-8">
+              No SimpleFIN enrichment batches recorded yet. Sync via SimpleFIN to see data here.
+            </div>
+          ) : (
+            <div className="bg-white rounded-lg border border-gray-200 overflow-hidden mb-8">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-gray-50 text-gray-500 text-xs uppercase">
+                    <th className="px-4 py-3 text-left">Sync time</th>
+                    <th className="px-4 py-3 text-left">Date</th>
+                    <th className="px-4 py-3 text-center">Status</th>
+                    <th className="px-4 py-3 text-right">Rows</th>
+                    <th className="px-4 py-3 text-right">Batches</th>
+                    <th className="px-4 py-3 text-right">Input tokens</th>
+                    <th className="px-4 py-3 text-right">Output tokens</th>
+                    <th className="px-4 py-3 text-right">Cost</th>
+                    <th className="px-4 py-3 text-right">Cost/row</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {enrichData.simplefin_syncs.map((sync) => (
+                    <SimplefinSyncRow key={sync.id} sync={sync} />
                   ))}
                 </tbody>
               </table>

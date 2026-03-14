@@ -105,6 +105,11 @@ export default function HelpPage() {
               SimpleFIN
             </a>
           </li>
+          <li>
+            <a href="#debug" className="hover:underline">
+              Debug / API Usage
+            </a>
+          </li>
         </ol>
       </nav>
 
@@ -544,6 +549,16 @@ export default function HelpPage() {
                 <strong>Drill down</strong> — click an account name to open Transactions filtered to
                 that account.
               </li>
+              <li>
+                <strong>Edit</strong> — click the pencil icon on any row to edit the account name,
+                institution, or type. Transaction count and total are shown for reference and cannot
+                be edited.
+              </li>
+              <li>
+                <strong>Delete</strong> — inside the edit modal, click{" "}
+                <em>Delete account and all transactions…</em> and confirm to permanently remove the
+                account and every transaction associated with it.
+              </li>
               <li>If no accounts exist yet, a link to the Imports page is shown.</li>
             </ul>
           </div>
@@ -858,8 +873,15 @@ export default function HelpPage() {
             </p>
             <ul className="list-disc list-inside space-y-1">
               <li>
-                Transactions are sorted by confidence score ascending (lowest/worst first) so the
-                most uncertain enrichments appear at the top.
+                The table shows score, date, account, description, amount, raw description, and
+                category. Results are sorted by date descending and loaded 50 at a time — click{" "}
+                <strong>Load more</strong> at the bottom to fetch additional pages.
+              </li>
+              <li>
+                Use the filter bar above the table to narrow results by date range, description
+                keyword, account, amount range (min/max), or category. Click <strong>Apply</strong>{" "}
+                to search and <strong>Clear</strong> to reset. The count line shows
+                &ldquo;(filtered)&rdquo; when filters are active.
               </li>
               <li>
                 Select one or more rows using the checkboxes and click{" "}
@@ -870,6 +892,13 @@ export default function HelpPage() {
                 After re-enrichment, rows whose score improved to 60 or above are automatically
                 removed from the list.
               </li>
+              <li>
+                On the Import Detail page, the <strong>Low confidence</strong> stat card is a
+                clickable link when its count is non-zero. Clicking it opens this page pre-filtered
+                to only show low-confidence transactions from that import. A notice bar at the top
+                confirms the filter and provides a <em>View all</em> link to return to the global
+                view.
+              </li>
             </ul>
           </div>
         </section>
@@ -879,13 +908,19 @@ export default function HelpPage() {
           <div className="prose prose-sm text-gray-600 space-y-2">
             <p>
               The <strong>Suspicious Transactions</strong> page (Reports → Suspicious) lists all
-              transactions with a suspicion score of 50 or higher, sorted by score descending so the
-              most anomalous transactions appear first.
+              transactions with a suspicion score of 50 or higher, sorted by date descending and
+              loaded 50 at a time.
             </p>
             <ul className="list-disc list-inside space-y-1">
               <li>
                 Each row shows the suspicion score, date, account, description, amount, category,
                 and Claude&rsquo;s one-sentence reason for flagging the transaction.
+              </li>
+              <li>
+                Use the filter bar above the table to narrow results by date range, description
+                keyword, account, amount range (min/max), or category. Click <strong>Apply</strong>{" "}
+                to search and <strong>Clear</strong> to reset. Click <strong>Load more</strong> at
+                the bottom of the table to fetch additional pages.
               </li>
               <li>
                 This is a read-only report. To add notes or adjust a transaction, open it from the
@@ -898,6 +933,12 @@ export default function HelpPage() {
               <li>
                 The list updates automatically as new transactions are enriched — no manual refresh
                 needed.
+              </li>
+              <li>
+                On the Import Detail page, the <strong>Suspicious</strong> stat card is a clickable
+                link when its count is non-zero. Clicking it opens this page pre-filtered to only
+                show suspicious transactions from that import. A notice bar at the top confirms the
+                filter and provides a <em>View all</em> link to return to the global view.
               </li>
             </ul>
           </div>
@@ -919,23 +960,50 @@ export default function HelpPage() {
               </li>
               <li>
                 Navigate to <strong>Manage → SimpleFIN</strong> and paste the token, then click{" "}
-                <strong>Connect</strong>.
+                <strong>Connect</strong>. The app exchanges the token for an Access URL and stores
+                it securely. Once connected, the status indicator turns green and shows the last
+                sync time.
               </li>
               <li>
                 Click <strong>Sync Now</strong> to fetch the latest transactions. Subsequent syncs
-                are incremental — only new transactions are imported.
+                are incremental — only new transactions (since the last cursor) are imported.
               </li>
             </ol>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Sync progress</h3>
+            <p>
+              While a sync is running, a progress bar shows how many transactions have been enriched
+              out of the total fetched. The sync runs as a background job; you can navigate away and
+              return to check the status.
+            </p>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Linked Accounts</h3>
+            <p>
+              After the first sync, the Linked Accounts table shows each SimpleFIN account name, its
+              matching local account (linked to the Accounts page), and the current balance reported
+              by the bank. Accounts are matched by SimpleFIN ID on subsequent syncs; if no ID match
+              is found, the app falls back to name matching and then creates a new account if
+              needed.
+            </p>
+            <p>
+              Each account has a <strong>Sync</strong> toggle. Disabling it prevents that
+              account&apos;s transactions from being imported on future syncs — useful for excluding
+              accounts you manage elsewhere.
+            </p>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Sync history</h3>
+            <p>
+              The Sync History table lists every sync run with its date, status (complete /
+              in-progress / failed), number of transactions imported, and number of duplicates
+              skipped. For completed syncs that imported at least one transaction, a{" "}
+              <strong>View transactions</strong> link navigates to the Transactions page
+              pre-filtered to show only transactions from that sync. Each completed or failed sync
+              also has a <strong>Re-enrich</strong> button that re-runs the AI enrichment pipeline
+              on all transactions from that sync — useful after enrichment rule changes or to apply
+              date extraction from descriptions.
+            </p>
             <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Deduplication</h3>
             <p>
               Each SimpleFIN transaction has a unique <code>id</code>. On every sync the app skips
               transactions whose <code>external_id</code> is already in the database, so re-syncing
               the same date range never creates duplicates.
-            </p>
-            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Account mapping</h3>
-            <p>
-              SimpleFIN accounts are mapped to local accounts by their SimpleFIN ID. If no match is
-              found, the app falls back to name matching and then creates a new account if needed.
             </p>
             <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Disconnecting</h3>
             <p>
@@ -954,9 +1022,11 @@ export default function HelpPage() {
             </p>
             <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Enrichment section</h3>
             <p>
-              Shows per-import enrichment batch statistics. Click any import row to expand it and
-              see the individual batches, including row count, tokens, cost, status, and duration.
-              Costs use claude-sonnet-4-6 pricing: <strong>$3.00/MTok</strong> input and{" "}
+              Shows per-import enrichment batch statistics broken into two sub-sections: CSV Imports
+              and SimpleFIN Syncs. Click any row to expand it and see the individual batches,
+              including row count, tokens, cost, status, and duration. SimpleFIN sync enrichment
+              costs are tracked alongside CSV import costs and rolled into the overall totals. Costs
+              use claude-sonnet-4-6 pricing: <strong>$3.00/MTok</strong> input and{" "}
               <strong>$15.00/MTok</strong> output.
             </p>
             <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">AI Summaries section</h3>

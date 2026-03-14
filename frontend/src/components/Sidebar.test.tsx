@@ -68,6 +68,27 @@ describe("Sidebar", () => {
     await waitFor(() => expect(document.querySelector(".animate-spin")).not.toBeInTheDocument());
   });
 
+  it("shows spinner next to SimpleFIN when a sync is in-progress", async () => {
+    server.use(
+      http.get("/api/simplefin/syncs", () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: 1,
+              synced_at: "2026-03-14T10:00:00",
+              row_count: 50,
+              enriched_rows: 10,
+              skipped_duplicates: 0,
+              status: "in-progress",
+            },
+          ],
+        })
+      )
+    );
+    renderSidebar();
+    await waitFor(() => expect(document.querySelector(".animate-spin")).toBeInTheDocument());
+  });
+
   it("shows spinner next to Imports when an import is in-progress", async () => {
     server.use(
       http.get("/api/imports", () =>

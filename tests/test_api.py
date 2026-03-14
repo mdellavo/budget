@@ -222,6 +222,93 @@ class TestAccounts:
         assert data["has_more"] is True
         assert data["next_cursor"] is not None
 
+    async def test_patch_account_updates_fields(self, client, make_account):
+        acct = await make_account("Old Name")
+        r = await client.patch(
+            f"/accounts/{acct.id}",
+            json={
+                "name": "New Name",
+                "institution": "My Bank",
+                "account_type": "savings",
+            },
+        )
+        assert r.status_code == 200
+        data = r.json()
+        assert data["id"] == acct.id
+        assert data["name"] == "New Name"
+        assert data["institution"] == "My Bank"
+        assert data["account_type"] == "savings"
+        assert "created_at" in data
+
+    async def test_patch_account_not_found(self, client):
+        r = await client.patch(
+            "/accounts/99999",
+            json={"name": "X"},
+        )
+        assert r.status_code == 404
+
+    async def test_patch_account_partial(self, client, make_account):
+        acct = await make_account("Checking")
+        # Set institution first
+        await client.patch(
+            f"/accounts/{acct.id}",
+            json={"institution": "Chase"},
+        )
+        # Patch only name — institution should remain
+        r = await client.patch(
+            f"/accounts/{acct.id}",
+            json={"name": "Chase Checking"},
+        )
+        assert r.status_code == 200
+        data = r.json()
+        assert data["name"] == "Chase Checking"
+        assert data["institution"] == "Chase"
+
+    async def test_patch_account_simplefin_sync_enabled(self, client, make_account):
+        acct = await make_account("Checking")
+        # Default is True
+        r = await client.patch(
+            f"/accounts/{acct.id}",
+            json={"simplefin_sync_enabled": False},
+        )
+        assert r.status_code == 200
+        data = r.json()
+        assert data["simplefin_sync_enabled"] is False
+
+        # Re-enable
+        r = await client.patch(
+            f"/accounts/{acct.id}",
+            json={"simplefin_sync_enabled": True},
+        )
+        assert r.status_code == 200
+        assert r.json()["simplefin_sync_enabled"] is True
+
+    async def test_delete_account(self, client, make_account):
+        acct = await make_account("Checking")
+        r = await client.delete(f"/accounts/{acct.id}")
+        assert r.status_code == 204
+        # Account no longer returned in list
+        r = await client.get("/accounts")
+        assert len(r.json()["items"]) == 0
+
+    async def test_delete_account_not_found(self, client):
+        r = await client.delete("/accounts/99999")
+        assert r.status_code == 404
+
+    async def test_delete_account_cascades_transactions(
+        self, client, make_account, make_transaction
+    ):
+        from decimal import Decimal
+
+        acct = await make_account("Checking")
+        await make_transaction(acct.id, amount=Decimal("-10.00"))
+        await make_transaction(acct.id, amount=Decimal("-20.00"))
+        r = await client.delete(f"/accounts/{acct.id}")
+        assert r.status_code == 204
+        # Transactions are gone
+        r = await client.get("/transactions")
+        assert r.json()["total_count"] == 0
+
 
 # ---------------------------------------------------------------------------
 # Imports
@@ -3750,3 +3837,87 @@ class TestSimplefinRoutes:
         assert item["status"] == "complete"
         for field in ("id", "synced_at", "enriched_rows", "skipped_duplicates"):
             assert field in item
+
+    async def test_re_enrich_sync_not_found(self, client):
+        r = await client.post("/simplefin/syncs/99999/re-enrich")
+        assert r.status_code == 404
+
+    async def test_re_enrich_sync_in_progress_returns_409(self, client, db_session):
+        conn = SimplefinConnection(
+            user_id=1,
+            access_url="https://example.com/v1/TOKEN",
+        )
+        db_session.add(conn)
+        await db_session.flush()
+        sync = SimplefinSync(
+            user_id=1,
+            connection_id=conn.id,
+            row_count=5,
+            status="in-progress",
+        )
+        db_session.add(sync)
+        await db_session.commit()
+
+        r = await client.post(f"/simplefin/syncs/{sync.id}/re-enrich")
+        assert r.status_code == 409
+
+    async def test_re_enrich_sync_enqueues_job(self, client, db_session, mocker):
+        conn = SimplefinConnection(
+            user_id=1,
+            access_url="https://example.com/v1/TOKEN",
+        )
+        db_session.add(conn)
+        await db_session.flush()
+        sync = SimplefinSync(
+            user_id=1,
+            connection_id=conn.id,
+            row_count=5,
+            enriched_rows=5,
+            status="complete",
+        )
+        db_session.add(sync)
+        await db_session.commit()
+
+        mock_enqueue = mocker.patch("budget.main._enrichment_queue.enqueue")
+        r = await client.post(f"/simplefin/syncs/{sync.id}/re-enrich")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["status"] == "processing"
+        assert data["sync_id"] == sync.id
+        mock_enqueue.assert_called_once()
+
+        # Sync should be reset to in-progress
+        await db_session.refresh(sync)
+        assert sync.status == "in-progress"
+        assert sync.enriched_rows == 0
+
+    async def test_simplefin_accounts_includes_sync_enabled(self, client, mocker):
+        access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
+        mocker.patch(
+            "budget.main.asyncio.to_thread",
+            new=AsyncMock(return_value=access_url),
+        )
+        token = self._make_token("https://claim.example.com/claim/TOKEN")
+        await client.post("/simplefin/connect", json={"setup_token": token})
+
+        mocker.patch(
+            "budget.main.asyncio.to_thread",
+            new=AsyncMock(
+                return_value={
+                    "accounts": [
+                        {
+                            "id": "sfin-acct-1",
+                            "name": "Checking",
+                            "balance": "1234.56",
+                            "org": {"name": "My Bank"},
+                        }
+                    ]
+                }
+            ),
+        )
+        r = await client.get("/simplefin/accounts")
+        assert r.status_code == 200
+        accounts = r.json()["accounts"]
+        assert len(accounts) == 1
+        assert "sync_enabled" in accounts[0]
+        assert accounts[0]["sync_enabled"] is True

@@ -17,6 +17,7 @@ function renderPage() {
 
 const emptyEnrichResponse: EnrichmentDebugResponse = {
   imports: [],
+  simplefin_syncs: [],
   total_input_tokens: 0,
   total_output_tokens: 0,
 };
@@ -73,6 +74,7 @@ const sampleEnrichResponse: EnrichmentDebugResponse = {
       ],
     },
   ],
+  simplefin_syncs: [],
   total_input_tokens: 45000,
   total_output_tokens: 6000,
 };
@@ -101,7 +103,7 @@ describe("DebugPage", () => {
 
   it("shows empty state when no batches", async () => {
     renderPage();
-    expect(await screen.findByText(/No enrichment batches recorded yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/No CSV enrichment batches recorded yet/)).toBeInTheDocument();
   });
 
   it("shows summary totals for enrichment", async () => {

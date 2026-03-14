@@ -743,6 +743,69 @@ class AccountQueries:
     async def get_by_id(self, account_id: int) -> Account | None:
         return await self.db.get(Account, account_id)
 
+    async def update(
+        self,
+        account_id: int,
+        name: str | None = None,
+        institution: str | None = None,
+        account_type: str | None = None,
+        simplefin_sync_enabled: bool | None = None,
+    ) -> Account | None:
+        acct = await self.get_by_id(account_id)
+        if acct is None:
+            return None
+        if name is not None:
+            acct.name = name
+        if institution is not None:
+            acct.institution = institution
+        if account_type is not None:
+            acct.account_type = account_type
+        if simplefin_sync_enabled is not None:
+            acct.simplefin_sync_enabled = simplefin_sync_enabled
+        await self.db.flush()
+        return acct
+
+    async def delete(self, account_id: int) -> bool:
+        acct = await self.get_by_id(account_id)
+        if acct is None:
+            return False
+        if self.user_id is not None and acct.user_id != self.user_id:
+            return False
+
+        txn_ids_result = await self.db.execute(
+            select(Transaction.id).where(Transaction.account_id == account_id)
+        )
+        txn_ids = [r[0] for r in txn_ids_result.all()]
+
+        if txn_ids:
+            await self.db.execute(
+                update(Transaction)
+                .where(Transaction.linked_transaction_id.in_(txn_ids))
+                .values(linked_transaction_id=None)
+            )
+            await self.db.execute(
+                delete(Transaction).where(Transaction.id.in_(txn_ids))
+            )
+
+        import_ids_result = await self.db.execute(
+            select(CsvImport.id).where(CsvImport.account_id == account_id)
+        )
+        import_ids = [r[0] for r in import_ids_result.all()]
+
+        if import_ids:
+            await self.db.execute(
+                delete(EnrichmentBatch).where(
+                    EnrichmentBatch.csv_import_id.in_(import_ids)
+                )
+            )
+            await self.db.execute(
+                delete(CsvImport).where(CsvImport.account_id == account_id)
+            )
+
+        await self.db.delete(acct)
+        await self.db.flush()
+        return True
+
     async def get_stats(self, account_id: int) -> tuple[int, Decimal]:
         count = (
             await self.db.scalar(
@@ -1100,6 +1163,30 @@ class CsvImportQueries:
                 func.coalesce(func.sum(Transaction.amount), 0).label("total_amount"),
                 func.min(Transaction.date).label("min_date"),
                 func.max(Transaction.date).label("max_date"),
+                func.sum(
+                    case(
+                        (
+                            and_(
+                                Transaction.confidence_score.isnot(None),
+                                Transaction.confidence_score < 60,
+                            ),
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ).label("low_confidence_count"),
+                func.sum(
+                    case(
+                        (
+                            and_(
+                                Transaction.suspicious_score.isnot(None),
+                                Transaction.suspicious_score >= 50,
+                            ),
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ).label("suspicious_count"),
             ).where(Transaction.csv_import_id == import_id, *user_filter)
         )
         row = stats.one()
@@ -1131,6 +1218,8 @@ class CsvImportQueries:
             "min_date": str(row.min_date) if row.min_date else None,
             "max_date": str(row.max_date) if row.max_date else None,
             "by_month": [{"month": r.month, "count": r.count} for r in monthly],
+            "low_confidence_count": row.low_confidence_count,
+            "suspicious_count": row.suspicious_count,
         }
 
     async def delete(self, import_id: int) -> bool:
@@ -1476,6 +1565,7 @@ class TransactionQueries:
         subcategory=None,
         account=None,
         import_id=None,
+        simplefin_sync_id=None,
         is_recurring=None,
         is_refund=None,
         is_international=None,
@@ -1521,6 +1611,8 @@ class TransactionQueries:
             conditions.append(Transaction.account_id.in_(account_ids))
         if import_id is not None:
             conditions.append(Transaction.csv_import_id == import_id)
+        if simplefin_sync_id is not None:
+            conditions.append(Transaction.simplefin_sync_id == simplefin_sync_id)
         if is_recurring is not None:
             conditions.append(Transaction.is_recurring == is_recurring)
         if is_refund is not None:
@@ -2189,10 +2281,16 @@ class EnrichmentBatchQueries:
         self.user_id = user_id
 
     async def create(
-        self, csv_import_id: int, batch_num: int, row_count: int
+        self,
+        batch_num: int,
+        row_count: int,
+        *,
+        csv_import_id: int | None = None,
+        simplefin_sync_id: int | None = None,
     ) -> EnrichmentBatch:
         batch = EnrichmentBatch(
             csv_import_id=csv_import_id,
+            simplefin_sync_id=simplefin_sync_id,
             batch_num=batch_num,
             row_count=row_count,
             started_at=datetime.utcnow(),
@@ -2223,7 +2321,7 @@ class EnrichmentBatchQueries:
         )
 
     async def summary(self) -> dict:
-        """Return all imports with their batch details, filtered by user_id."""
+        """Return all imports and SimpleFIN syncs with batch details, filtered by user_id."""
         conditions = []
         if self.user_id is not None:
             conditions.append(CsvImport.user_id == self.user_id)
@@ -2243,7 +2341,8 @@ class EnrichmentBatchQueries:
 
         batches_by_import: dict[int, list[EnrichmentBatch]] = {}
         for b in batches:
-            batches_by_import.setdefault(b.csv_import_id, []).append(b)
+            if b.csv_import_id is not None:
+                batches_by_import.setdefault(b.csv_import_id, []).append(b)
 
         total_input = 0
         total_output = 0
@@ -2284,8 +2383,70 @@ class EnrichmentBatchQueries:
                 }
             )
 
+        # SimpleFIN syncs section
+        sfin_conditions = []
+        if self.user_id is not None:
+            sfin_conditions.append(SimplefinSync.user_id == self.user_id)
+
+        syncs_result = await self.db.execute(
+            select(SimplefinSync)
+            .where(*sfin_conditions)
+            .order_by(SimplefinSync.synced_at.desc())
+        )
+        syncs = syncs_result.scalars().all()
+
+        sync_ids = [s.id for s in syncs]
+        sfin_batches_result = await self.db.execute(
+            select(EnrichmentBatch)
+            .where(EnrichmentBatch.simplefin_sync_id.in_(sync_ids))
+            .order_by(EnrichmentBatch.simplefin_sync_id, EnrichmentBatch.batch_num)
+        )
+        sfin_batches = sfin_batches_result.scalars().all()
+
+        batches_by_sync: dict[int, list[EnrichmentBatch]] = {}
+        for b in sfin_batches:
+            if b.simplefin_sync_id is not None:
+                batches_by_sync.setdefault(b.simplefin_sync_id, []).append(b)
+
+        syncs_out = []
+        for sync in syncs:
+            sync_batches = batches_by_sync.get(sync.id, [])
+            sync_input = sum(b.input_tokens for b in sync_batches)
+            sync_output = sum(b.output_tokens for b in sync_batches)
+            total_input += sync_input
+            total_output += sync_output
+            syncs_out.append(
+                {
+                    "id": sync.id,
+                    "synced_at": sync.synced_at.isoformat(),
+                    "status": sync.status,
+                    "row_count": sync.row_count,
+                    "batch_count": len(sync_batches),
+                    "total_input_tokens": sync_input,
+                    "total_output_tokens": sync_output,
+                    "batches": [
+                        {
+                            "id": b.id,
+                            "batch_num": b.batch_num,
+                            "row_count": b.row_count,
+                            "input_tokens": b.input_tokens,
+                            "output_tokens": b.output_tokens,
+                            "status": b.status,
+                            "started_at": (
+                                b.started_at.isoformat() if b.started_at else None
+                            ),
+                            "completed_at": (
+                                b.completed_at.isoformat() if b.completed_at else None
+                            ),
+                        }
+                        for b in sync_batches
+                    ],
+                }
+            )
+
         return {
             "imports": imports_out,
+            "simplefin_syncs": syncs_out,
             "total_input_tokens": total_input,
             "total_output_tokens": total_output,
         }
@@ -2378,6 +2539,16 @@ class SimplefinQueries:
             update(SimplefinConnection)
             .where(SimplefinConnection.id == connection_id)
             .values(last_cursor=cursor_ts, last_synced_at=datetime.utcnow())
+        )
+
+    async def reset_for_reenrichment(self, sync_id: int) -> None:
+        await self.db.execute(
+            delete(EnrichmentBatch).where(EnrichmentBatch.simplefin_sync_id == sync_id)
+        )
+        await self.db.execute(
+            update(SimplefinSync)
+            .where(SimplefinSync.id == sync_id)
+            .values(status="in-progress", enriched_rows=0)
         )
 
     async def list_syncs(self, limit: int = 20) -> Sequence[SimplefinSync]:
