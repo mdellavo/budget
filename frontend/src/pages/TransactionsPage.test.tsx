@@ -695,7 +695,7 @@ describe("TransactionsPage", () => {
     expect(screen.queryByText("Coffee Makers")).not.toBeInTheDocument();
   });
 
-  it("shows account suggestions when typing in Account filter", async () => {
+  it("shows account checkboxes when Account dropdown is opened", async () => {
     const user = userEvent.setup();
     server.use(
       http.get("/api/accounts", () =>
@@ -718,12 +718,12 @@ describe("TransactionsPage", () => {
     );
     renderPage();
     await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
-    const input = screen.getByPlaceholderText("e.g. Checking");
-    await user.type(input, "Chase");
+    await user.click(screen.getByRole("button", { name: /any account/i }));
     await screen.findByText("Chase Checking");
+    expect(screen.getByRole("checkbox", { name: "Chase Checking" })).toBeInTheDocument();
   });
 
-  it("selecting an account suggestion sets the filter value", async () => {
+  it("selecting an account checkbox shows it as a chip", async () => {
     const user = userEvent.setup();
     server.use(
       http.get("/api/accounts", () =>
@@ -746,14 +746,16 @@ describe("TransactionsPage", () => {
     );
     renderPage();
     await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
-    const input = screen.getByPlaceholderText("e.g. Checking");
-    await user.type(input, "Chase");
+    await user.click(screen.getByRole("button", { name: /any account/i }));
     await screen.findByText("Chase Checking");
-    await user.click(screen.getByText("Chase Checking"));
-    expect(input).toHaveValue("Chase Checking");
+    await user.click(screen.getByRole("checkbox", { name: "Chase Checking" }));
+    // chip should appear
+    expect(screen.getAllByText("Chase Checking").length).toBeGreaterThan(0);
+    // button should now show "1 account"
+    expect(screen.getByRole("button", { name: /1 account/i })).toBeInTheDocument();
   });
 
-  it("applying account suggestion filter updates URL", async () => {
+  it("applying account multiselect filter sends repeated account params in URL", async () => {
     const user = userEvent.setup();
     let capturedUrl = "";
     server.use(
@@ -781,15 +783,14 @@ describe("TransactionsPage", () => {
     );
     renderPage();
     await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
-    const input = screen.getByPlaceholderText("e.g. Checking");
-    await user.type(input, "Chase");
+    await user.click(screen.getByRole("button", { name: /any account/i }));
     await screen.findByText("Chase Checking");
-    await user.click(screen.getByText("Chase Checking"));
+    await user.click(screen.getByRole("checkbox", { name: "Chase Checking" }));
     capturedUrl = "";
     await user.click(screen.getByRole("button", { name: /apply/i }));
     await waitFor(() => {
       expect(capturedUrl).not.toBe("");
-      expect(new URL(capturedUrl).searchParams.get("account")).toBe("Chase Checking");
+      expect(new URL(capturedUrl).searchParams.getAll("account")).toContain("Chase Checking");
     });
   });
 

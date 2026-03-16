@@ -168,6 +168,7 @@ async def make_transaction(db_session):
         confidence_score=None,
         suspicious_score=None,
         suspicious_reason=None,
+        is_pending=False,
     ):
         if txn_date is None:
             txn_date = date(2024, 1, 15)
@@ -189,6 +190,7 @@ async def make_transaction(db_session):
             confidence_score=confidence_score,
             suspicious_score=suspicious_score,
             suspicious_reason=suspicious_reason,
+            is_pending=is_pending,
         )
         db_session.add(tx)
         await db_session.flush()

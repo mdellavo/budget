@@ -9,6 +9,7 @@ import {
   listSimplefinAccounts,
   listSimplefinSyncs,
   reEnrichSimplefinSync,
+  resetSimplefinCursor,
   setSimplefinAccountSyncEnabled,
   triggerSimplefinSync,
 } from "../api/client";
@@ -52,6 +53,7 @@ export default function SimplefinPage() {
   const [accounts, setAccounts] = useState<SimplefinAccount[]>([]);
   const [toggling, setToggling] = useState<Set<number>>(new Set());
   const [reEnriching, setReEnriching] = useState<Set<number>>(new Set());
+  const [resettingCursor, setResettingCursor] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   async function loadData() {
@@ -184,6 +186,24 @@ export default function SimplefinPage() {
     }
   }
 
+  async function handleResetCursor() {
+    if (
+      !confirm(
+        "Reset the sync window? The next sync will re-download the last 6 months of transactions. Duplicates will be skipped automatically."
+      )
+    )
+      return;
+    setResettingCursor(true);
+    try {
+      await resetSimplefinCursor();
+      setConnection((prev) => (prev ? { ...prev, last_synced_at: null } : prev));
+    } catch (err) {
+      alert(String(err));
+    } finally {
+      setResettingCursor(false);
+    }
+  }
+
   if (loadError) {
     return <div className="p-8 text-red-600">Failed to load SimpleFIN status: {loadError}</div>;
   }
@@ -269,6 +289,14 @@ export default function SimplefinPage() {
                   className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-md hover:bg-indigo-700 disabled:opacity-50"
                 >
                   {syncing ? "Syncing…" : "Sync Now"}
+                </button>
+                <button
+                  onClick={handleResetCursor}
+                  disabled={syncing || resettingCursor}
+                  title="Clear the sync cursor so the next sync re-downloads the last 6 months"
+                  className="text-sm text-gray-500 hover:text-gray-700 disabled:opacity-50"
+                >
+                  {resettingCursor ? "Resetting…" : "Reset sync window"}
                 </button>
                 <button
                   onClick={handleDisconnect}

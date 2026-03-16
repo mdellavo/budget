@@ -258,8 +258,10 @@ export default function HelpPage() {
                 description, category, subcategory, and account. Click <strong>More filters</strong>{" "}
                 to reveal advanced filters: amount min/max, cardholder, tag, recurring, refund,
                 international, payment channel, and uncategorized. A badge shows how many advanced
-                filters are active when the panel is collapsed. Autocomplete is available for
-                merchant, category, subcategory, account, cardholder, and tag fields.
+                filters are active when the panel is collapsed. The account filter is a multiselect
+                dropdown — choose one or more exact account names to filter by (OR logic).
+                Autocomplete is available for merchant, category, subcategory, cardholder, and tag
+                fields.
               </li>
               <li>
                 <strong>Natural-language search</strong> — type a plain-English query (e.g. "coffee
@@ -548,6 +550,11 @@ export default function HelpPage() {
               <li>
                 <strong>Drill down</strong> — click an account name to open Transactions filtered to
                 that account.
+              </li>
+              <li>
+                <strong>View details</strong> — click the ⓘ icon on any row to open a read-only
+                summary of all account fields. If the account was imported via SimpleFIN, the raw
+                JSON data from the bank is shown here too.
               </li>
               <li>
                 <strong>Edit</strong> — click the pencil icon on any row to edit the account name,
@@ -923,8 +930,11 @@ export default function HelpPage() {
                 the bottom of the table to fetch additional pages.
               </li>
               <li>
-                This is a read-only report. To add notes or adjust a transaction, open it from the
-                Transactions page.
+                Each row has two suppression actions: <strong>Not suspicious</strong> dismisses that
+                single transaction permanently (it will no longer appear in this list), and{" "}
+                <strong>Never flag [merchant]</strong> marks the merchant as safe so all of its
+                transactions are suppressed from this report. Both changes take effect immediately
+                without a page reload.
               </li>
               <li>
                 Common triggers: large ATM withdrawals, international charges, P2P transfers to
@@ -999,11 +1009,36 @@ export default function HelpPage() {
               on all transactions from that sync — useful after enrichment rule changes or to apply
               date extraction from descriptions.
             </p>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Pending Transactions</h3>
+            <p>
+              Each sync also fetches unposted (pending) transactions from your bank. These appear in
+              the transaction list with a <strong>pending</strong> badge. On the next sync, once a
+              pending transaction settles, the badge is automatically removed and the transaction is
+              marked as posted. You can filter to pending-only transactions using the{" "}
+              <strong>Status</strong> dropdown in the advanced filters panel.
+            </p>
             <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Deduplication</h3>
             <p>
               Each SimpleFIN transaction has a unique <code>id</code>. On every sync the app skips
               transactions whose <code>external_id</code> is already in the database, so re-syncing
               the same date range never creates duplicates.
+            </p>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Raw SimpleFIN data</h3>
+            <p>
+              Each sync stores the raw JSON returned by SimpleFIN for every account (balance,
+              currency, org details, etc.) and every transaction. To inspect this data, open an
+              account in <strong>Accounts</strong> and click the edit icon, then expand{" "}
+              <strong>SimpleFIN raw data</strong> at the bottom of the modal. For transactions, open
+              the detail panel in <strong>Transactions</strong> and expand{" "}
+              <strong>SimpleFIN raw data</strong> near the bottom. Account raw data is refreshed on
+              every sync; transaction raw data is set at import time.
+            </p>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Reset sync window</h3>
+            <p>
+              Clicking <strong>Reset sync window</strong> clears the stored sync cursor so the next
+              sync re-downloads the last 6 months of transactions from SimpleFIN. Existing
+              transactions are not deleted — duplicates are skipped automatically based on the
+              transaction's unique ID.
             </p>
             <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Disconnecting</h3>
             <p>

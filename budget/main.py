@@ -1078,6 +1078,7 @@ def _merchant_row(merchant: Merchant, transaction_count: int, total_amount) -> d
         "name": merchant.name,
         "location": merchant.location,
         "website": merchant.website,
+        "not_suspicious": merchant.not_suspicious,
         "transaction_count": transaction_count,
         "total_amount": str(total_amount),
     }
@@ -1111,6 +1112,7 @@ class MerchantUpdate(BaseModel):
     name: str
     location: str | None
     website: str | None = None
+    not_suspicious: bool | None = None
 
 
 @app.patch("/merchants/{merchant_id}")
@@ -1125,6 +1127,8 @@ async def update_merchant(
     if merchant is None:
         raise HTTPException(status_code=404, detail="Merchant not found")
     await mq.update(merchant, body.name, body.location, body.website)
+    if body.not_suspicious is not None:
+        merchant.not_suspicious = body.not_suspicious
     await db.commit()
     await AiSummaryCacheQueries(db, user_id=current_user.id).invalidate_all()
     await db.commit()
@@ -1298,6 +1302,7 @@ async def list_accounts(
                 "created_at": r.created_at.isoformat(),
                 "transaction_count": r.transaction_count,
                 "total_amount": str(r.total_amount),
+                "simplefin_raw_json": r.simplefin_raw_json,
             }
             for r in items
         ],
@@ -1586,7 +1591,9 @@ async def get_transaction_histogram(
     amount_max: Decimal | None = Query(None),
     category: str | None = Query(None),
     subcategory: str | None = Query(None),
-    account: str | None = Query(None),
+    account: list[str] | None = Query(
+        None, description="Exact account name(s) to filter by"
+    ),
     import_id: int | None = Query(None),
     simplefin_sync_id: int | None = Query(None),
     is_recurring: bool | None = Query(None),
@@ -1651,8 +1658,8 @@ async def list_transactions(
     subcategory: str | None = Query(
         None, description="Case-insensitive match on subcategory name"
     ),
-    account: str | None = Query(
-        None, description="Case-insensitive substring match on account name"
+    account: list[str] | None = Query(
+        None, description="Exact account name(s) to filter by"
     ),
     import_id: int | None = Query(
         None, description="Filter to transactions from a specific CSV import"
@@ -1689,6 +1696,7 @@ async def list_transactions(
     suspicious: bool | None = Query(
         None, description="true = only transactions with suspicious_score >= 50"
     ),
+    pending: bool | None = Query(None, description="true = only pending transactions"),
     after: int | None = Query(
         None,
         description="Cursor: last seen transaction ID (from previous response's next_cursor)",
@@ -1723,6 +1731,7 @@ async def list_transactions(
         tag=tag,
         low_confidence=low_confidence,
         suspicious=suspicious,
+        pending=pending,
     )
     total_count, total_amount = await asyncio.gather(
         txq.count(conditions),
@@ -1744,6 +1753,7 @@ async def list_transactions(
                 "amount": str(tx.amount),
                 "account_id": tx.account_id,
                 "account": tx.account.name,
+                "merchant_id": tx.merchant_id,
                 "merchant": tx.merchant.name if tx.merchant else None,
                 "merchant_website": tx.merchant.website if tx.merchant else None,
                 "category": tx.subcategory.category.name if tx.subcategory else None,
@@ -1762,6 +1772,9 @@ async def list_transactions(
                 "confidence_score": tx.confidence_score,
                 "suspicious_score": tx.suspicious_score,
                 "suspicious_reason": tx.suspicious_reason,
+                "suspicious_override": tx.suspicious_override,
+                "is_pending": tx.is_pending,
+                "simplefin_raw_json": tx.simplefin_raw_json,
             }
             for tx in items
         ],
@@ -1786,6 +1799,7 @@ class TransactionUpdate(BaseModel):
     card_number: str | None = None  # None = clear cardholder
     tags: list[str] = []
     is_excluded: bool | None = None
+    suspicious_override: bool | None = None
     linked_transaction_id: int | None = None  # sentinel: missing = not updated
     clear_linked_transaction: bool = False  # True = explicitly unlink
 
@@ -1806,6 +1820,8 @@ async def update_transaction(
     tx.notes = body.notes
     if body.is_excluded is not None:
         tx.is_excluded = body.is_excluded
+    if body.suspicious_override is not None:
+        tx.suspicious_override = body.suspicious_override
 
     # Merchant
     if body.merchant_name and body.merchant_name.strip():
@@ -1899,6 +1915,8 @@ async def update_transaction(
         "confidence_score": tx.confidence_score,
         "suspicious_score": tx.suspicious_score,
         "suspicious_reason": tx.suspicious_reason,
+        "suspicious_override": tx.suspicious_override,
+        "simplefin_raw_json": tx.simplefin_raw_json,
     }
 
 
@@ -2754,6 +2772,18 @@ async def simplefin_delete_connection(
 ):
     deleted = await SimplefinQueries(db, user_id=current_user.id).delete_connection()
     if not deleted:
+        raise HTTPException(status_code=404, detail="No SimpleFIN connection found")
+    await db.commit()
+
+
+@app.post("/simplefin/connection/reset-cursor", status_code=204)
+async def simplefin_reset_cursor(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    sfq = SimplefinQueries(db, user_id=current_user.id)
+    reset = await sfq.reset_cursor()
+    if not reset:
         raise HTTPException(status_code=404, detail="No SimpleFIN connection found")
     await db.commit()
 

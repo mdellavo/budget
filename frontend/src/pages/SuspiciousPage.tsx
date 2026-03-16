@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { listTransactions } from "../api/client";
+import { listTransactions, updateTransaction, updateMerchant } from "../api/client";
 import HelpIcon from "../components/HelpIcon";
 import { formatCurrency, amountColor } from "../lib/format";
 import type { TransactionItem } from "../types";
@@ -32,8 +32,10 @@ export default function SuspiciousPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState<Set<number>>(new Set());
 
   const allRows = pages.flat();
+  const visibleRows = allRows.filter((tx) => !dismissed.has(tx.id));
 
   useEffect(() => {
     setLoading(true);
@@ -49,7 +51,7 @@ export default function SuspiciousPage() {
       ...(activeFilters.dateFrom && { date_from: activeFilters.dateFrom }),
       ...(activeFilters.dateTo && { date_to: activeFilters.dateTo }),
       ...(activeFilters.description && { description: activeFilters.description }),
-      ...(activeFilters.account && { account: activeFilters.account }),
+      ...(activeFilters.account && { account: [activeFilters.account] }),
       ...(activeFilters.amountMin && { amount_min: activeFilters.amountMin }),
       ...(activeFilters.amountMax && { amount_max: activeFilters.amountMax }),
       ...(activeFilters.category && { category: activeFilters.category }),
@@ -78,7 +80,7 @@ export default function SuspiciousPage() {
         ...(activeFilters.dateFrom && { date_from: activeFilters.dateFrom }),
         ...(activeFilters.dateTo && { date_to: activeFilters.dateTo }),
         ...(activeFilters.description && { description: activeFilters.description }),
-        ...(activeFilters.account && { account: activeFilters.account }),
+        ...(activeFilters.account && { account: [activeFilters.account] }),
         ...(activeFilters.amountMin && { amount_min: activeFilters.amountMin }),
         ...(activeFilters.amountMax && { amount_max: activeFilters.amountMax }),
         ...(activeFilters.category && { category: activeFilters.category }),
@@ -104,6 +106,33 @@ export default function SuspiciousPage() {
   }
 
   const filtersActive = Object.values(activeFilters).some(Boolean);
+
+  async function handleDismiss(tx: TransactionItem) {
+    setDismissed((prev) => new Set(prev).add(tx.id));
+    await updateTransaction(tx.id, {
+      description: tx.description,
+      merchant_name: tx.merchant ?? null,
+      category: tx.category ?? null,
+      subcategory: tx.subcategory ?? null,
+      notes: tx.notes ?? null,
+      suspicious_override: true,
+    });
+  }
+
+  async function handleMarkMerchantSafe(tx: TransactionItem) {
+    if (!tx.merchant_id) return;
+    setDismissed((prev) => {
+      const next = new Set(prev);
+      allRows.filter((r) => r.merchant_id === tx.merchant_id).forEach((r) => next.add(r.id));
+      return next;
+    });
+    await updateMerchant(tx.merchant_id, {
+      name: tx.merchant ?? "",
+      location: null,
+      website: tx.merchant_website ?? null,
+      not_suspicious: true,
+    });
+  }
 
   return (
     <div className="p-4 md:p-6 max-w-6xl mx-auto">
@@ -231,7 +260,7 @@ export default function SuspiciousPage() {
         </div>
       )}
 
-      {!loading && !error && allRows.length === 0 && (
+      {!loading && !error && visibleRows.length === 0 && (
         <div className="text-center py-16 text-gray-400">
           <div className="text-4xl mb-3">✓</div>
           <div className="text-sm font-medium">
@@ -241,54 +270,56 @@ export default function SuspiciousPage() {
         </div>
       )}
 
-      {allRows.length > 0 && (
+      {visibleRows.length > 0 && (
         <>
-          <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-200 text-xs text-gray-500 uppercase tracking-wide bg-gray-50">
-                    <th className="px-4 py-2 text-left">Score</th>
-                    <th className="px-4 py-2 text-left">Date</th>
-                    <th className="px-4 py-2 text-left">Account</th>
-                    <th className="px-4 py-2 text-left">Description</th>
-                    <th className="px-4 py-2 text-right">Amount</th>
-                    <th className="px-4 py-2 text-left">Category</th>
-                    <th className="px-4 py-2 text-left">Reason</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50">
-                  {allRows.map((tx) => (
-                    <tr key={tx.id} className="hover:bg-gray-50">
-                      <td className="px-4 py-2">
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-red-50 text-red-700">
-                          {tx.suspicious_score}/100
-                        </span>
-                      </td>
-                      <td className="px-4 py-2 text-gray-500 whitespace-nowrap">{tx.date}</td>
-                      <td className="px-4 py-2 text-gray-500 whitespace-nowrap">{tx.account}</td>
-                      <td className="px-4 py-2 text-gray-900 max-w-xs truncate">
-                        {tx.description}
-                      </td>
-                      <td className={`px-4 py-2 text-right font-mono ${amountColor(tx.amount)}`}>
-                        {formatCurrency(tx.amount)}
-                      </td>
-                      <td className="px-4 py-2 text-gray-700">
-                        {tx.category
-                          ? tx.subcategory
-                            ? `${tx.category} / ${tx.subcategory}`
-                            : tx.category
-                          : "—"}
-                      </td>
-                      <td className="px-4 py-2 text-gray-400 text-xs max-w-xs">
-                        {tx.suspicious_reason ?? "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <ul className="divide-y divide-gray-100 bg-white rounded-lg border border-gray-200 shadow-sm">
+            {visibleRows.map((tx) => (
+              <li key={tx.id} className="px-4 py-3 hover:bg-gray-50">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-medium text-gray-900 truncate">{tx.description}</span>
+                  <span className={`font-mono text-sm shrink-0 ${amountColor(tx.amount)}`}>
+                    {formatCurrency(tx.amount)}
+                  </span>
+                </div>
+                <div className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-gray-500">
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-50 text-red-700 font-medium">
+                    {tx.suspicious_score}/100
+                  </span>
+                  <span>{tx.date}</span>
+                  <span>·</span>
+                  <span>{tx.account}</span>
+                  {tx.category && (
+                    <>
+                      <span>·</span>
+                      <span>
+                        {tx.category}
+                        {tx.subcategory ? ` / ${tx.subcategory}` : ""}
+                      </span>
+                    </>
+                  )}
+                </div>
+                {tx.suspicious_reason && (
+                  <div className="mt-0.5 text-xs text-gray-400 italic">{tx.suspicious_reason}</div>
+                )}
+                <div className="mt-1 flex gap-2">
+                  <button
+                    onClick={() => handleDismiss(tx)}
+                    className="text-xs text-gray-400 hover:text-gray-600 underline"
+                  >
+                    Not suspicious
+                  </button>
+                  {tx.merchant_id && (
+                    <button
+                      onClick={() => handleMarkMerchantSafe(tx)}
+                      className="text-xs text-gray-400 hover:text-gray-600 underline"
+                    >
+                      Never flag {tx.merchant ?? "this merchant"}
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
           {hasMore && (
             <div className="mt-4 text-center">
               <button
@@ -299,7 +330,7 @@ export default function SuspiciousPage() {
               >
                 {loadingMore
                   ? "Loading…"
-                  : `Load more (showing ${allRows.length} of ${totalCount})`}
+                  : `Load more (showing ${visibleRows.length} of ${totalCount})`}
               </button>
             </div>
           )}

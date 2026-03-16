@@ -37,6 +37,119 @@ const EMPTY_FILTERS = { name: "", institution: "", account_type: "" };
 type FormFilters = typeof EMPTY_FILTERS;
 
 // ---------------------------------------------------------------------------
+// View details modal
+// ---------------------------------------------------------------------------
+function ViewDetailsModal({
+  account,
+  onEdit,
+  onClose,
+}: {
+  account: AccountItem;
+  onEdit: () => void;
+  onClose: () => void;
+}) {
+  const { text, positive } = formatAmount(account.total_amount);
+  const sfJson = account.simplefin_raw_json
+    ? JSON.stringify(JSON.parse(account.simplefin_raw_json), null, 2)
+    : null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-lg shadow-xl w-full max-w-2xl mx-4 p-6 max-h-[90vh] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between mb-4 shrink-0">
+          <h2 className="text-lg font-semibold text-gray-900">{account.name}</h2>
+          <button
+            onClick={onClose}
+            className="text-gray-400 hover:text-gray-600 ml-4 text-xl leading-none"
+          >
+            &times;
+          </button>
+        </div>
+
+        {/* Scrollable body */}
+        <div className="overflow-y-auto flex-1 space-y-4">
+          {/* Account fields */}
+          <dl className="space-y-2 text-sm">
+            <div className="flex justify-between">
+              <dt className="text-gray-500">Institution</dt>
+              <dd className="text-gray-800">
+                {account.institution ?? <span className="text-gray-300">—</span>}
+              </dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-gray-500">Type</dt>
+              <dd className="text-gray-800">
+                {account.account_type ?? <span className="text-gray-300">—</span>}
+              </dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-gray-500">Created</dt>
+              <dd className="text-gray-800">
+                {new Date(account.created_at).toLocaleDateString("en-US")}
+              </dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-gray-500">Transactions</dt>
+              <dd className="text-gray-800">{account.transaction_count}</dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-gray-500">Total</dt>
+              <dd className={positive ? "text-green-600 font-mono" : "text-red-600 font-mono"}>
+                {text}
+              </dd>
+            </div>
+          </dl>
+
+          {/* SimpleFIN JSON — shown only if present */}
+          {sfJson && (
+            <div className="border-t border-gray-100 pt-4">
+              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-2">
+                SimpleFIN raw data
+              </p>
+              <pre className="text-xs font-mono bg-gray-50 rounded p-3 overflow-auto max-h-72 text-gray-600 whitespace-pre-wrap break-all">
+                {sfJson}
+              </pre>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="mt-4 pt-4 border-t border-gray-100 shrink-0 flex items-center justify-between">
+          <Link
+            to={`/transactions?account=${encodeURIComponent(account.name)}`}
+            className="text-sm text-indigo-600 hover:underline"
+            onClick={onClose}
+          >
+            View transactions
+          </Link>
+          <div className="flex gap-2">
+            <button
+              onClick={onClose}
+              className="px-3 py-1.5 text-sm border border-gray-300 text-gray-700 rounded hover:bg-gray-50"
+            >
+              Close
+            </button>
+            <button
+              onClick={onEdit}
+              className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded hover:bg-indigo-700"
+            >
+              Edit
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Edit modal
 // ---------------------------------------------------------------------------
 function EditModal({
@@ -221,6 +334,17 @@ function EditModal({
             </button>
           )}
         </div>
+
+        {account.simplefin_raw_json && (
+          <details className="mt-4 pt-4 border-t border-gray-100">
+            <summary className="text-xs text-gray-500 cursor-pointer hover:text-gray-700 select-none">
+              SimpleFIN raw data
+            </summary>
+            <pre className="mt-2 text-xs font-mono bg-gray-50 rounded p-2 overflow-auto max-h-60 text-gray-600 whitespace-pre-wrap break-all">
+              {JSON.stringify(JSON.parse(account.simplefin_raw_json), null, 2)}
+            </pre>
+          </details>
+        )}
       </div>
     </div>
   );
@@ -238,6 +362,7 @@ export default function AccountsPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editingAccount, setEditingAccount] = useState<AccountItem | null>(null);
+  const [viewingAccount, setViewingAccount] = useState<AccountItem | null>(null);
 
   const fetchFirstPage = useCallback(
     async (formFilters: FormFilters, sb: SortKey, sd: "asc" | "desc") => {
@@ -414,7 +539,6 @@ export default function AccountsPage() {
                   </button>
                 </th>
               ))}
-              <th className="px-4 py-3" />
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
@@ -458,12 +582,12 @@ export default function AccountsPage() {
                 return (
                   <tr key={row.id} className="hover:bg-gray-50">
                     <td className="px-4 py-2 text-gray-800">
-                      <Link
-                        to={`/transactions?account=${encodeURIComponent(row.name)}`}
-                        className="text-indigo-600 hover:underline"
+                      <button
+                        onClick={() => setViewingAccount(row)}
+                        className="text-indigo-600 hover:underline text-left"
                       >
                         {row.name}
-                      </Link>
+                      </button>
                     </td>
                     <td className="px-4 py-2 text-gray-600">
                       {row.institution ?? <span className="text-gray-300">—</span>}
@@ -483,15 +607,6 @@ export default function AccountsPage() {
                       }`}
                     >
                       {text}
-                    </td>
-                    <td className="px-4 py-2 text-right">
-                      <button
-                        onClick={() => setEditingAccount(row)}
-                        className="text-gray-400 hover:text-indigo-600 transition-colors"
-                        aria-label={`Edit ${row.name}`}
-                      >
-                        ✎
-                      </button>
                     </td>
                   </tr>
                 );
@@ -534,6 +649,19 @@ export default function AccountsPage() {
             )}
           </button>
         </div>
+      )}
+
+      {/* View details modal */}
+      {viewingAccount && (
+        <ViewDetailsModal
+          account={viewingAccount}
+          onEdit={() => {
+            const acct = viewingAccount;
+            setViewingAccount(null);
+            setEditingAccount(acct);
+          }}
+          onClose={() => setViewingAccount(null)}
+        />
       )}
 
       {/* Edit modal */}

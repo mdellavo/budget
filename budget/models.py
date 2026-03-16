@@ -11,6 +11,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Table,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -61,6 +62,7 @@ class Account(Base):
     simplefin_sync_enabled: Mapped[bool] = mapped_column(
         default=True, server_default="1"
     )
+    simplefin_raw_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
 
     __table_args__ = (UniqueConstraint("user_id", "name"),)
@@ -160,6 +162,9 @@ class Merchant(Base):
     name: Mapped[str] = mapped_column(String(200))
     location: Mapped[str | None] = mapped_column(String(200))
     website: Mapped[str | None] = mapped_column(String(200))
+    not_suspicious: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0"
+    )
 
     __table_args__ = (UniqueConstraint("user_id", "name"),)
 
@@ -261,6 +266,11 @@ class Transaction(Base):
     confidence_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
     suspicious_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
     suspicious_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    suspicious_override: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0"
+    )
+    is_pending: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    simplefin_raw_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
 
     __table_args__ = (UniqueConstraint("user_id", "fingerprint"),)

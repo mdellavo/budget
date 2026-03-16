@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json as _json
 import logging
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
@@ -803,7 +804,7 @@ async def _run_simplefin_sync(
 
     # Build request URL
     accounts_url = f"{access_url}/accounts"
-    params: dict[str, str] = {"start-date": str(start_date)}
+    params: dict[str, str] = {"start-date": str(start_date), "pending": "1"}
 
     # Redact credentials from the URL for logging (access URLs contain a token in the path)
     try:
@@ -856,7 +857,9 @@ async def _run_simplefin_sync(
     )
 
     # Map/create local accounts and collect all transactions
-    all_transactions: list[tuple[int, dict]] = []  # (account_id, tx_dict)
+    all_transactions: list[tuple[int, dict, bool]] = (
+        []
+    )  # (account_id, tx_dict, is_pending)
     async with AsyncSessionLocal() as db:
         aq = AccountQueries(db, user_id=user_id)
         for sfin_acct in sfin_accounts:
@@ -867,23 +870,36 @@ async def _run_simplefin_sync(
                 if sfin_acct.get("org")
                 else None
             )
+            account_raw = {
+                k: v
+                for k, v in sfin_acct.items()
+                if k not in ("transactions", "pending")
+            }
             account = await aq.find_or_create_for_simplefin(
-                sfin_id, acct_name, institution
+                sfin_id, acct_name, institution, raw_json=_json.dumps(account_raw)
             )
             tx_list = sfin_acct.get("transactions", [])
+            pending_list = sfin_acct.get("pending", [])
             if not account.simplefin_sync_enabled:
                 logger.info(
-                    "  account %r (%s): sync disabled, skipping %d transaction(s)",
+                    "  account %r (%s): sync disabled, skipping %d posted + %d pending",
                     acct_name,
                     sfin_id,
                     len(tx_list),
+                    len(pending_list),
                 )
                 continue
             logger.info(
-                "  account %r (%s): %d transaction(s)", acct_name, sfin_id, len(tx_list)
+                "  account %r (%s): %d posted + %d pending transaction(s)",
+                acct_name,
+                sfin_id,
+                len(tx_list),
+                len(pending_list),
             )
             for tx in tx_list:
-                all_transactions.append((account.id, tx))
+                all_transactions.append((account.id, tx, False))
+            for tx in pending_list:
+                all_transactions.append((account.id, tx, True))
         await db.commit()
 
     total_tx_count = len(all_transactions)
@@ -913,39 +929,100 @@ async def _run_simplefin_sync(
         logger.info("SimpleFIN sync complete (no transactions) for sync_id=%d", sync_id)
         return
 
-    # Bulk dedup: skip transactions whose external_id already exists
-    all_sfin_ids = [tx.get("id", "") for _, tx in all_transactions if tx.get("id")]
-    existing_ids: set[str] = set()
+    # Flip pending→posted: any transaction that was stored as pending but now
+    # appears in the posted list should be marked as no longer pending.
+    posted_ext_ids = [
+        tx.get("id")
+        for _, tx, is_pending in all_transactions
+        if not is_pending and tx.get("id")
+    ]
+    if posted_ext_ids:
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                sa_update(Transaction)
+                .where(
+                    Transaction.user_id == user_id,
+                    Transaction.external_id.in_(posted_ext_ids),
+                    Transaction.is_pending == True,  # noqa: E712
+                )
+                .values(is_pending=False)
+            )
+            await db.commit()
+
+    # Bulk dedup: fetch existing transactions by external_id for update logic
+    all_sfin_ids = [tx.get("id") for _, tx, _ in all_transactions if tx.get("id")]
+    existing_by_ext_id: dict[str, tuple[int, str | None]] = (
+        {}
+    )  # ext_id -> (tx_id, raw_description)
     if all_sfin_ids:
         async with AsyncSessionLocal() as db:
             rows = (
-                (
-                    await db.execute(
-                        select(Transaction.external_id).where(
-                            Transaction.user_id == user_id,
-                            Transaction.external_id.in_(all_sfin_ids),
-                        )
+                await db.execute(
+                    select(
+                        Transaction.id,
+                        Transaction.external_id,
+                        Transaction.raw_description,
+                    ).where(
+                        Transaction.user_id == user_id,
+                        Transaction.external_id.in_(all_sfin_ids),
                     )
                 )
-                .scalars()
-                .all()
+            ).all()
+            existing_by_ext_id = {
+                r.external_id: (r.id, r.raw_description) for r in rows
+            }
+
+    new_transactions = [
+        (acct_id, tx, is_pending)
+        for acct_id, tx, is_pending in all_transactions
+        if tx.get("id") not in existing_by_ext_id
+    ]
+    duplicate_transactions = [
+        (acct_id, tx, is_pending)
+        for acct_id, tx, is_pending in all_transactions
+        if tx.get("id") in existing_by_ext_id
+    ]
+
+    # Split duplicates: those needing re-enrichment (description changed) vs metadata-only
+    dup_need_reenrich: list[tuple] = []
+    dup_json_only: list[tuple] = []
+    for acct_id, tx, is_pending in duplicate_transactions:
+        ext_id = str(tx["id"])
+        tx_id, old_raw_desc = existing_by_ext_id[ext_id]
+        new_raw_desc = _clean_sfin_string(
+            tx.get("description") or tx.get("id", "")
+        ) or tx.get("id", "")
+        new_raw_json = _json.dumps(tx)
+        if new_raw_desc != (old_raw_desc or ""):
+            dup_need_reenrich.append(
+                (acct_id, tx, is_pending, tx_id, new_raw_desc, new_raw_json)
             )
-            existing_ids = set(rows)
+        else:
+            dup_json_only.append((tx_id, new_raw_json, is_pending))
+
+    # Bulk-update metadata-only duplicates (description unchanged — no re-enrichment)
+    if dup_json_only:
+        async with AsyncSessionLocal() as db:
+            for tx_id, new_raw_json, is_pending in dup_json_only:
+                await db.execute(
+                    sa_update(Transaction)
+                    .where(Transaction.id == tx_id)
+                    .values(
+                        simplefin_raw_json=new_raw_json,
+                        is_pending=is_pending,
+                        simplefin_sync_id=sync_id,
+                    )
+                )
+            await db.commit()
 
     async with AsyncSessionLocal() as db:
         sfq = SimplefinQueries(db, user_id=user_id)
-        await sfq.set_sync_skipped(sync_id, len(existing_ids))
+        await sfq.set_sync_skipped(sync_id, len(dup_json_only))
         await db.commit()
-
-    new_transactions = [
-        (acct_id, tx)
-        for acct_id, tx in all_transactions
-        if tx.get("id") not in existing_ids
-    ]
 
     # Build enrich_input list
     enrich_input = []
-    for i, (acct_id, tx) in enumerate(new_transactions):
+    for i, (acct_id, tx, is_pending) in enumerate(new_transactions):
         desc = _clean_sfin_string(tx.get("description") or tx.get("id", "")) or tx.get(
             "id", ""
         )
@@ -997,11 +1074,139 @@ async def _run_simplefin_sync(
         asyncio.create_task(fetch_batch(batch, i)) for i, batch in enumerate(batches)
     ]
 
+    # Re-enrich duplicates whose raw_description changed
+    if dup_need_reenrich:
+        dup_enrich_input = []
+        for i, (
+            acct_id,
+            tx,
+            is_pending,
+            tx_id,
+            new_raw_desc,
+            new_raw_json,
+        ) in enumerate(dup_need_reenrich):
+            posted = tx.get("posted", 0) or 0
+            tx_date_str = (
+                datetime.utcfromtimestamp(posted).strftime("%Y-%m-%d")
+                if posted
+                else "1970-01-01"
+            )
+            dup_enrich_input.append(
+                {
+                    "index": i,
+                    "description": new_raw_desc,
+                    "amount": str(tx.get("amount", "0")),
+                    "date": tx_date_str,
+                }
+            )
+
+        dup_batches = [
+            dup_enrich_input[i : i + ENRICH_BATCH_SIZE]
+            for i in range(0, len(dup_enrich_input), ENRICH_BATCH_SIZE)
+        ]
+        dup_tasks = [
+            asyncio.create_task(fetch_batch(batch, i))
+            for i, batch in enumerate(dup_batches)
+        ]
+
+        async with AsyncSessionLocal() as db:
+            mq = MerchantQueries(db, user_id=user_id)
+            cq = CategoryQueries(db, user_id=user_id)
+            sfq = SimplefinQueries(db, user_id=user_id)
+            dup_merchant_cache: dict[str, tuple[int, bool]] = {}
+            dup_category_cache: dict[str, int] = {}
+            dup_subcategory_cache: dict[tuple, int] = {}
+
+            for coro in asyncio.as_completed(dup_tasks):
+                try:
+                    _, batch_results, _in_tok, _out_tok = await coro
+                except Exception:
+                    logger.exception(
+                        "A SimpleFIN dup re-enrich batch failed for sync_id=%d", sync_id
+                    )
+                    continue
+
+                for r in batch_results:
+                    idx = r["index"]
+                    acct_id, tx, is_pending, tx_id, new_raw_desc, new_raw_json = (
+                        dup_need_reenrich[idx]
+                    )
+                    posted_ts = tx.get("posted", 0) or 0
+                    try:
+                        tx_date = (
+                            datetime.utcfromtimestamp(posted_ts).date()
+                            if posted_ts
+                            else date.today()
+                        )
+                        amount_val = Decimal(str(tx.get("amount", "0")))
+                    except (ValueError, InvalidOperation) as e:
+                        logger.warning("SimpleFIN dup tx parse error: %s", e)
+                        continue
+
+                    mname = r.get("merchant_name")
+                    mlocation = r.get("merchant_location")
+                    mwebsite = r.get("merchant_website")
+                    cname = r.get("category")
+                    need_want = r.get("need_want")
+                    scname = r.get("subcategory")
+
+                    merchant_id = None
+                    if mname:
+                        merchant_id = await mq.find_or_create_for_enrichment(
+                            mname, mlocation, dup_merchant_cache, mwebsite
+                        )
+
+                    category_id = None
+                    if cname:
+                        category_id = await cq.find_or_create_for_enrichment(
+                            cname, dup_category_cache
+                        )
+
+                    subcategory_id = None
+                    if cname and scname:
+                        assert category_id is not None
+                        subcategory_id = (
+                            await cq.find_or_create_subcategory_for_enrichment(
+                                category_id, scname, dup_subcategory_cache, need_want
+                            )
+                        )
+
+                    description = r.get("description") or new_raw_desc
+                    new_fingerprint = _make_fingerprint(
+                        acct_id, tx_date, amount_val, new_raw_desc
+                    )
+
+                    await db.execute(
+                        sa_update(Transaction)
+                        .where(Transaction.id == tx_id)
+                        .values(
+                            raw_description=new_raw_desc,
+                            description=description,
+                            merchant_id=merchant_id,
+                            subcategory_id=subcategory_id,
+                            is_recurring=bool(r.get("is_recurring", False)),
+                            is_refund=bool(r.get("is_refund", False)),
+                            is_international=bool(r.get("is_international", False)),
+                            payment_channel=r.get("payment_channel"),
+                            confidence_score=r.get("confidence_score"),
+                            suspicious_score=r.get("suspicious_score"),
+                            suspicious_reason=r.get("suspicious_reason"),
+                            is_pending=is_pending,
+                            simplefin_sync_id=sync_id,
+                            simplefin_raw_json=new_raw_json,
+                            fingerprint=new_fingerprint,
+                        )
+                    )
+
+                await db.commit()
+                await sfq.increment_sync_enriched(sync_id, len(batch_results))
+                await db.commit()
+
     # Compute max posted timestamp from ALL transactions returned by SimpleFIN
     # (including duplicates) so the cursor always advances to the most recent
     # transaction seen, preventing future syncs from re-fetching old history.
     max_posted = max(
-        (tx.get("posted", 0) or 0 for _, tx in all_transactions),
+        (tx.get("posted", 0) or 0 for _, tx, _ in all_transactions),
         default=0,
     )
 
@@ -1035,7 +1240,7 @@ async def _run_simplefin_sync(
 
             for r in batch_results:
                 idx = r["index"]
-                acct_id, tx = new_transactions[idx]
+                acct_id, tx, is_pending = new_transactions[idx]
                 posted_ts = tx.get("posted", 0) or 0
                 try:
                     tx_date = (
@@ -1114,9 +1319,11 @@ async def _run_simplefin_sync(
                     confidence_score=confidence_score,
                     suspicious_score=suspicious_score,
                     suspicious_reason=suspicious_reason,
+                    is_pending=is_pending,
                     fingerprint=fp,
                     external_id=external_id,
                     simplefin_sync_id=sync_id,
+                    simplefin_raw_json=_json.dumps(tx),
                     user_id=user_id,
                 )
                 stmt = stmt.on_conflict_do_update(
@@ -1132,8 +1339,10 @@ async def _run_simplefin_sync(
                         "confidence_score": stmt.excluded.confidence_score,
                         "suspicious_score": stmt.excluded.suspicious_score,
                         "suspicious_reason": stmt.excluded.suspicious_reason,
+                        "is_pending": stmt.excluded.is_pending,
                         "external_id": stmt.excluded.external_id,
                         "simplefin_sync_id": stmt.excluded.simplefin_sync_id,
+                        "simplefin_raw_json": stmt.excluded.simplefin_raw_json,
                     },
                 )
                 await db.execute(stmt)

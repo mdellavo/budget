@@ -26,6 +26,7 @@ export interface TransactionItem {
   amount: string;
   account_id: number;
   account: string;
+  merchant_id?: number | null;
   merchant: string | null;
   merchant_website: string | null;
   category: string | null;
@@ -53,6 +54,9 @@ export interface TransactionItem {
   confidence_score: number | null;
   suspicious_score: number | null;
   suspicious_reason: string | null;
+  suspicious_override?: boolean;
+  is_pending: boolean;
+  simplefin_raw_json: string | null;
 }
 
 export interface TransactionsResponse {
@@ -88,6 +92,7 @@ export interface MerchantItem {
   name: string;
   location: string | null;
   website: string | null;
+  not_suspicious: boolean;
   transaction_count: number;
   total_amount: string;
 }
@@ -106,6 +111,7 @@ export interface AccountItem {
   created_at: string;
   transaction_count: number;
   total_amount: string;
+  simplefin_raw_json: string | null;
 }
 
 export interface AccountsResponse {

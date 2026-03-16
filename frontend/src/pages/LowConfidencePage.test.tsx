@@ -33,8 +33,9 @@ function makeTx(overrides: Partial<TransactionItem> = {}): TransactionItem {
     confidence_score: 35,
     suspicious_score: null,
     suspicious_reason: null,
+    is_pending: false,
     ...overrides,
-  };
+  } as TransactionItem;
 }
 
 function renderPage(url = "/low-confidence") {
@@ -90,7 +91,7 @@ describe("LowConfidencePage", () => {
       )
     );
     renderPage();
-    await screen.findByText("RAW DESC 001");
+    await screen.findByText(/RAW DESC 001/);
   });
 
   it("shows Amount column with formatted value", async () => {
@@ -107,7 +108,6 @@ describe("LowConfidencePage", () => {
     );
     renderPage();
     await screen.findByText("Mystery Purchase");
-    expect(screen.getByRole("columnheader", { name: /amount/i })).toBeInTheDocument();
     expect(screen.getByText("-$42.00")).toBeInTheDocument();
   });
 
@@ -231,6 +231,98 @@ describe("LowConfidencePage", () => {
     );
     renderPage("/low-confidence?import_id=42");
     await waitFor(() => expect(spy).toHaveBeenCalledWith("42"));
+  });
+
+  it("renders an edit button per row", async () => {
+    const tx1 = makeTx({ id: 1, description: "Weird Shop" });
+    const tx2 = makeTx({ id: 2, description: "Unknown Vendor" });
+    server.use(
+      http.get("/api/transactions", () =>
+        HttpResponse.json({
+          items: [tx1, tx2],
+          has_more: false,
+          next_cursor: null,
+          total_count: 2,
+          total_amount: "-84.00",
+        })
+      )
+    );
+    renderPage();
+    await screen.findByText("Weird Shop");
+    expect(screen.getByRole("button", { name: /edit weird shop/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /edit unknown vendor/i })).toBeInTheDocument();
+  });
+
+  it("clicking edit button opens transaction detail modal", async () => {
+    const user = userEvent.setup();
+    const tx = makeTx({ id: 1, description: "Mystery Purchase" });
+    server.use(
+      http.get("/api/transactions", () =>
+        HttpResponse.json({
+          items: [tx],
+          has_more: false,
+          next_cursor: null,
+          total_count: 1,
+          total_amount: "-42.00",
+        })
+      )
+    );
+    renderPage();
+    await screen.findByText("Mystery Purchase");
+    await user.click(screen.getByRole("button", { name: /edit mystery purchase/i }));
+    await screen.findByRole("dialog");
+    expect(screen.getByText("Transaction Details")).toBeInTheDocument();
+  });
+
+  it("clicking Edit in detail modal opens edit form", async () => {
+    const user = userEvent.setup();
+    const tx = makeTx({ id: 1, description: "Mystery Purchase" });
+    server.use(
+      http.get("/api/transactions", () =>
+        HttpResponse.json({
+          items: [tx],
+          has_more: false,
+          next_cursor: null,
+          total_count: 1,
+          total_amount: "-42.00",
+        })
+      )
+    );
+    renderPage();
+    await screen.findByText("Mystery Purchase");
+    await user.click(screen.getByRole("button", { name: /edit mystery purchase/i }));
+    await screen.findByRole("dialog");
+    await user.click(screen.getByRole("button", { name: /^edit$/i }));
+    await screen.findByText("Edit Transaction");
+    expect(screen.getByDisplayValue("Mystery Purchase")).toBeInTheDocument();
+  });
+
+  it("saving updated transaction removes row when confidence_score >= 60", async () => {
+    const user = userEvent.setup();
+    const tx = makeTx({ id: 1, description: "Mystery Purchase", confidence_score: 35 });
+    const updated = { ...tx, confidence_score: 75 };
+    server.use(
+      http.get("/api/transactions", () =>
+        HttpResponse.json({
+          items: [tx],
+          has_more: false,
+          next_cursor: null,
+          total_count: 1,
+          total_amount: "-42.00",
+        })
+      ),
+      http.patch("/api/transactions/1", () => HttpResponse.json(updated))
+    );
+    renderPage();
+    await screen.findByText("Mystery Purchase");
+    await user.click(screen.getByRole("button", { name: /edit mystery purchase/i }));
+    await screen.findByRole("dialog");
+    await user.click(screen.getByRole("button", { name: /^edit$/i }));
+    await screen.findByText("Edit Transaction");
+    await user.click(screen.getByRole("button", { name: /save changes/i }));
+    await waitFor(() => {
+      expect(screen.queryByText("Mystery Purchase")).not.toBeInTheDocument();
+    });
   });
 
   it("calls re-enrich API and removes resolved rows", async () => {

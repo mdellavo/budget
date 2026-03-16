@@ -60,7 +60,7 @@ const EMPTY_FILTERS = {
   amount_max: "",
   category: "",
   subcategory: "",
-  account: "",
+  accounts: [] as string[],
   import_id: "",
   simplefin_sync_id: "",
   is_recurring: "",
@@ -72,6 +72,7 @@ const EMPTY_FILTERS = {
   tag: "",
   low_confidence: "",
   suspicious: "",
+  pending: "",
 };
 
 type FormFilters = typeof EMPTY_FILTERS;
@@ -88,6 +89,7 @@ const ADVANCED_KEYS = [
   "uncategorized",
   "low_confidence",
   "suspicious",
+  "pending",
 ] as const;
 
 function filtersFromParams(p: URLSearchParams): FormFilters {
@@ -100,7 +102,7 @@ function filtersFromParams(p: URLSearchParams): FormFilters {
     amount_max: p.get("amount_max") ?? "",
     category: p.get("category") ?? "",
     subcategory: p.get("subcategory") ?? "",
-    account: p.get("account") ?? "",
+    accounts: p.getAll("account"),
     import_id: p.get("import_id") ?? "",
     simplefin_sync_id: p.get("simplefin_sync_id") ?? "",
     is_recurring: p.get("is_recurring") ?? "",
@@ -112,6 +114,7 @@ function filtersFromParams(p: URLSearchParams): FormFilters {
     tag: p.get("tag") ?? "",
     low_confidence: p.get("low_confidence") ?? "",
     suspicious: p.get("suspicious") ?? "",
+    pending: p.get("pending") ?? "",
   };
 }
 
@@ -125,7 +128,7 @@ function buildParams(f: FormFilters, sb: SortKey, sd: "asc" | "desc"): URLSearch
   if (f.amount_max) p.set("amount_max", f.amount_max);
   if (f.category) p.set("category", f.category);
   if (f.subcategory) p.set("subcategory", f.subcategory);
-  if (f.account) p.set("account", f.account);
+  for (const name of f.accounts) p.append("account", name);
   if (f.import_id) p.set("import_id", f.import_id);
   if (f.simplefin_sync_id) p.set("simplefin_sync_id", f.simplefin_sync_id);
   if (f.is_recurring) p.set("is_recurring", f.is_recurring);
@@ -137,6 +140,7 @@ function buildParams(f: FormFilters, sb: SortKey, sd: "asc" | "desc"): URLSearch
   if (f.tag) p.set("tag", f.tag);
   if (f.low_confidence) p.set("low_confidence", f.low_confidence);
   if (f.suspicious) p.set("suspicious", f.suspicious);
+  if (f.pending) p.set("pending", f.pending);
   if (sb !== "date") p.set("sort_by", sb);
   if (sd !== "desc") p.set("sort_dir", sd);
   return p;
@@ -152,7 +156,7 @@ function toApiFilters(f: FormFilters): TransactionFilters {
   if (f.amount_max) out.amount_max = f.amount_max;
   if (f.category) out.category = f.category;
   if (f.subcategory) out.subcategory = f.subcategory;
-  if (f.account) out.account = f.account;
+  if (f.accounts.length) out.account = f.accounts;
   if (f.import_id) out.import_id = parseInt(f.import_id, 10);
   if (f.simplefin_sync_id) out.simplefin_sync_id = parseInt(f.simplefin_sync_id, 10);
   if (f.is_recurring === "true") out.is_recurring = true;
@@ -167,6 +171,7 @@ function toApiFilters(f: FormFilters): TransactionFilters {
   if (f.tag) out.tag = f.tag;
   if (f.low_confidence === "true") out.low_confidence = true;
   if (f.suspicious === "true") out.suspicious = true;
+  if (f.pending === "true") out.pending = true;
   return out;
 }
 
@@ -182,7 +187,7 @@ interface EditTransactionModalProps {
 
 const TAG_REGEX = /^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*$/;
 
-function EditTransactionModal({ tx, onClose, onSaved }: EditTransactionModalProps) {
+export function EditTransactionModal({ tx, onClose, onSaved }: EditTransactionModalProps) {
   const [form, setForm] = useState({
     description: tx.description,
     merchant: tx.merchant ?? "",
@@ -664,7 +669,7 @@ interface TransactionDetailModalProps {
   onEdit: (tx: TransactionItem) => void;
 }
 
-function TransactionDetailModal({ tx, onClose, onEdit }: TransactionDetailModalProps) {
+export function TransactionDetailModal({ tx, onClose, onEdit }: TransactionDetailModalProps) {
   const { text: amountText, positive } = formatAmount(tx.amount);
 
   useEffect(() => {
@@ -764,6 +769,13 @@ function TransactionDetailModal({ tx, onClose, onEdit }: TransactionDetailModalP
               <span className="text-gray-400">No</span>
             )}
           </Row>
+          {tx.is_pending && (
+            <Row label="Status">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-600">
+                Pending
+              </span>
+            </Row>
+          )}
           {tx.is_refund && (
             <Row label="Refund">
               <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-amber-50 text-amber-700">
@@ -816,6 +828,17 @@ function TransactionDetailModal({ tx, onClose, onEdit }: TransactionDetailModalP
             <span className="font-mono text-gray-400 text-xs">{tx.id}</span>
           </Row>
         </dl>
+
+        {tx.simplefin_raw_json && (
+          <details className="mt-2 px-5">
+            <summary className="text-xs text-gray-400 cursor-pointer hover:text-gray-600 select-none">
+              SimpleFIN raw data
+            </summary>
+            <pre className="mt-1 text-xs font-mono bg-gray-50 rounded p-2 overflow-auto max-h-48 text-gray-600 whitespace-pre-wrap break-all">
+              {JSON.stringify(JSON.parse(tx.simplefin_raw_json), null, 2)}
+            </pre>
+          </details>
+        )}
 
         {/* Footer */}
         <div className="flex justify-end gap-2 px-5 py-4 border-t border-gray-200">
@@ -1031,6 +1054,118 @@ function BulkEditBar({
 }
 
 // ---------------------------------------------------------------------------
+// AccountMultiSelect
+// ---------------------------------------------------------------------------
+
+interface AccountMultiSelectProps {
+  allAccounts: string[];
+  selected: string[];
+  onChange: (names: string[]) => void;
+}
+
+function AccountMultiSelect({ allAccounts, selected, onChange }: AccountMultiSelectProps) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    if (open) document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [open]);
+
+  const filtered = allAccounts.filter((n) => n.toLowerCase().includes(search.toLowerCase()));
+
+  function toggle(name: string) {
+    if (selected.includes(name)) {
+      onChange(selected.filter((n) => n !== name));
+    } else {
+      onChange([...selected, name]);
+    }
+  }
+
+  const label =
+    selected.length === 0
+      ? "Any account"
+      : `${selected.length} account${selected.length > 1 ? "s" : ""}`;
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="border border-gray-300 rounded px-2 py-1.5 text-sm text-left w-40 focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white flex items-center justify-between gap-1"
+      >
+        <span className={selected.length === 0 ? "text-gray-400" : "text-gray-900"}>{label}</span>
+        <svg className="h-4 w-4 text-gray-400 shrink-0" viewBox="0 0 20 20" fill="currentColor">
+          <path
+            fillRule="evenodd"
+            d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
+            clipRule="evenodd"
+          />
+        </svg>
+      </button>
+      {open && (
+        <div className="absolute z-20 mt-1 w-56 bg-white border border-gray-200 rounded shadow-lg">
+          <div className="p-2 border-b border-gray-100">
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search accounts…"
+              className="w-full border border-gray-300 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              autoFocus
+            />
+          </div>
+          <ul className="max-h-48 overflow-y-auto py-1">
+            {filtered.length === 0 && (
+              <li className="px-3 py-2 text-xs text-gray-400">No accounts found</li>
+            )}
+            {filtered.map((name) => (
+              <li key={name}>
+                <label className="flex items-center gap-2 px-3 py-1.5 text-sm hover:bg-gray-50 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(name)}
+                    onChange={() => toggle(name)}
+                    className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span className="truncate">{name}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {selected.length > 0 && (
+        <div className="flex flex-wrap gap-1 mt-1">
+          {selected.map((name) => (
+            <span
+              key={name}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200"
+            >
+              {name}
+              <button
+                type="button"
+                onClick={() => onChange(selected.filter((n) => n !== name))}
+                className="text-indigo-400 hover:text-indigo-700 leading-none focus:outline-none"
+                aria-label={`Remove ${name}`}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // TransactionsPage
 // ---------------------------------------------------------------------------
 
@@ -1038,7 +1173,9 @@ export default function TransactionsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const appliedFilters = filtersFromParams(searchParams);
-  const hasActiveFilters = Object.values(appliedFilters).some((v) => v !== "");
+  const hasActiveFilters = Object.values(appliedFilters).some((v) =>
+    Array.isArray(v) ? v.length > 0 : v !== ""
+  );
   const hasTransactions = useHasTransactions();
   const sortBy = (searchParams.get("sort_by") ?? "date") as SortKey;
   const sortDir = (searchParams.get("sort_dir") ?? "desc") as "asc" | "desc";
@@ -1082,7 +1219,7 @@ export default function TransactionsPage() {
         amount_max: parsed.amount_max ?? "",
         category: parsed.category ?? "",
         subcategory: parsed.subcategory ?? "",
-        account: parsed.account ?? "",
+        accounts: parsed.account ?? [],
         is_recurring: parsed.is_recurring != null ? String(parsed.is_recurring) : "",
       };
       setFilters(merged);
@@ -1119,7 +1256,6 @@ export default function TransactionsPage() {
   const [allCategoryItems, setAllCategoryItems] = useState<CategoryItem[]>([]);
   const [allAccountNames, setAllAccountNames] = useState<string[]>([]);
   const [merchantFilterSuggestions, setMerchantFilterSuggestions] = useState<string[]>([]);
-  const [accountFilterSuggestions, setAccountFilterSuggestions] = useState<string[]>([]);
   const [allTagSuggestions, setAllTagSuggestions] = useState<string[]>([]);
 
   const [histData, setHistData] = useState<TransactionHistogramResponse | null>(null);
@@ -1277,17 +1413,6 @@ export default function TransactionsPage() {
     };
   }, [filters.merchant]);
 
-  useEffect(() => {
-    const q = filters.account.trim().toLowerCase();
-    if (!q) {
-      setAccountFilterSuggestions([]);
-      return;
-    }
-    setAccountFilterSuggestions(
-      allAccountNames.filter((n) => n.toLowerCase().includes(q)).slice(0, 10)
-    );
-  }, [filters.account, allAccountNames]);
-
   function handleSort(key: SortKey) {
     const newDir = key === sortBy ? (sortDir === "asc" ? "desc" : "asc") : "desc";
     setSearchParams(buildParams(appliedFilters, key, newDir), { replace: true });
@@ -1323,7 +1448,7 @@ export default function TransactionsPage() {
     setSearchParams(buildParams(EMPTY_FILTERS, "date", "desc"));
   }
 
-  function setField(key: keyof FormFilters, value: string) {
+  function setField(key: keyof FormFilters, value: string | string[]) {
     setFilters((prev) => ({ ...prev, [key]: value }));
   }
 
@@ -1588,12 +1713,10 @@ export default function TransactionsPage() {
           </div>
           <div className="flex flex-col gap-1">
             <label className="text-xs text-gray-500 font-medium">Account</label>
-            <ComboBox
-              value={filters.account}
-              onChange={(v) => setField("account", v)}
-              suggestions={accountFilterSuggestions}
-              placeholder="e.g. Checking"
-              className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            <AccountMultiSelect
+              allAccounts={allAccountNames}
+              selected={filters.accounts}
+              onChange={(names) => setField("accounts", names)}
             />
           </div>
         </div>
@@ -1727,6 +1850,17 @@ export default function TransactionsPage() {
               >
                 <option value="">All</option>
                 <option value="true">Suspicious only (≥50)</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-gray-500 font-medium">Status</label>
+              <select
+                value={filters.pending}
+                onChange={(e) => setField("pending", e.target.value)}
+                className="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="">All</option>
+                <option value="true">Pending only</option>
               </select>
             </div>
           </div>
@@ -1923,6 +2057,11 @@ export default function TransactionsPage() {
                       {row.is_recurring && (
                         <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-indigo-50 text-indigo-600">
                           recurring
+                        </span>
+                      )}
+                      {row.is_pending && (
+                        <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-600">
+                          pending
                         </span>
                       )}
                       {row.is_excluded && (

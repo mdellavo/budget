@@ -124,7 +124,7 @@ export interface TransactionFilters {
   amount_max?: string;
   category?: string;
   subcategory?: string;
-  account?: string;
+  account?: string[];
   import_id?: number;
   simplefin_sync_id?: number;
   is_recurring?: boolean;
@@ -136,19 +136,30 @@ export interface TransactionFilters {
   tag?: string;
   low_confidence?: boolean;
   suspicious?: boolean;
+  pending?: boolean;
   after?: number;
   limit?: number;
   sort_by?: "date" | "amount" | "description" | "merchant" | "category" | "account";
   sort_dir?: "asc" | "desc";
 }
 
+function serializeTransactionFilters(filters: TransactionFilters): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const [key, val] of Object.entries(filters)) {
+    if (val === undefined || val === "") continue;
+    if (Array.isArray(val)) {
+      for (const item of val) params.append(key, String(item));
+    } else {
+      params.set(key, String(val));
+    }
+  }
+  return params;
+}
+
 export async function listTransactions(
   filters: TransactionFilters = {}
 ): Promise<TransactionsResponse> {
-  const params = new URLSearchParams();
-  for (const [key, val] of Object.entries(filters)) {
-    if (val !== undefined && val !== "") params.set(key, String(val));
-  }
+  const params = serializeTransactionFilters(filters);
   const qs = params.toString();
   return handleResponse<TransactionsResponse>(
     await fetch(`${BASE}/transactions${qs ? `?${qs}` : ""}`, { headers: authHeaders() })
@@ -158,10 +169,7 @@ export async function listTransactions(
 export async function getTransactionHistogram(
   filters: TransactionFilters = {}
 ): Promise<TransactionHistogramResponse> {
-  const params = new URLSearchParams();
-  for (const [key, val] of Object.entries(filters)) {
-    if (val !== undefined && val !== "") params.set(key, String(val));
-  }
+  const params = serializeTransactionFilters(filters);
   const qs = params.toString();
   return handleResponse<TransactionHistogramResponse>(
     await fetch(`${BASE}/transactions/histogram${qs ? `?${qs}` : ""}`, {
@@ -189,6 +197,7 @@ export interface MerchantUpdateBody {
   name: string;
   location: string | null;
   website: string | null;
+  not_suspicious?: boolean;
 }
 
 export async function updateMerchant(id: number, body: MerchantUpdateBody): Promise<MerchantItem> {
@@ -518,6 +527,7 @@ export interface TransactionUpdateBody {
   card_number?: string | null;
   tags?: string[];
   is_excluded?: boolean;
+  suspicious_override?: boolean;
   linked_transaction_id?: number | null;
   clear_linked_transaction?: boolean;
 }
@@ -855,6 +865,25 @@ export async function connectSimplefin(setup_token: string): Promise<{ connected
 export async function disconnectSimplefin(): Promise<void> {
   const res = await fetch(`${BASE}/simplefin/connection`, {
     method: "DELETE",
+    headers: authHeaders(),
+  });
+  if (res.status === 401) {
+    handle401();
+    throw new ApiResponseError(401, "Unauthorized");
+  }
+  if (!res.ok && res.status !== 204) {
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      detail = body.detail ?? detail;
+    } catch {} // eslint-disable-line no-empty
+    throw new ApiResponseError(res.status, detail);
+  }
+}
+
+export async function resetSimplefinCursor(): Promise<void> {
+  const res = await fetch(`${BASE}/simplefin/connection/reset-cursor`, {
+    method: "POST",
     headers: authHeaders(),
   });
   if (res.status === 401) {

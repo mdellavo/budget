@@ -34,7 +34,7 @@ A personal finance app that imports bank/credit card CSVs, auto-categorizes tran
 - **Confidence indicator** — a small amber `?` badge on low-confidence enrichments (score < 60/100) flags transactions where Claude was uncertain about the merchant or category
 - **Suspicious activity detection** — Claude scores each transaction 0–100 for anomaly risk; a ⚠ badge appears on anything ≥ 50 with a one-sentence explanation; filterable in the Advanced panel
 - **Low Confidence Review page** — dedicated report listing all transactions with confidence score < 60, sorted worst-first; select rows and click Re-enrich to get fresh classifications
-- **Suspicious Transactions page** — dedicated report listing all transactions with suspicion score ≥ 50, sorted highest-first, with Claude's reason for each flag
+- **Suspicious Transactions page** — dedicated report listing all transactions with suspicion score ≥ 50, sorted highest-first, with Claude's reason for each flag; dismiss individual false positives with "Not suspicious" or suppress an entire merchant with "Never flag [merchant]"
 - Filter bar with autocomplete for merchant, category, subcategory, account, cardholder, and tag fields
 - Natural-language search — type a plain-English query (e.g. "coffee shops last month") and Claude translates it to filter parameters
 - Click any row to view and edit transaction details inline: merchant, category, subcategory, description, notes, cardholder

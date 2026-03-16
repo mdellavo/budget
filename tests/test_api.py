@@ -86,6 +86,28 @@ class TestMerchants:
         r = await client.patch("/merchants/99999", json={"name": "X", "location": None})
         assert r.status_code == 404
 
+    async def test_patch_sets_not_suspicious(
+        self, client, make_account, make_merchant, make_transaction
+    ):
+        acct = await make_account()
+        m = await make_merchant("ACME")
+        await make_transaction(
+            acct.id, description="Flagged", suspicious_score=60, merchant_id=m.id
+        )
+        # Verify it appears in suspicious list before marking merchant safe
+        r = await client.get("/transactions", params={"suspicious": "true"})
+        assert len(r.json()["items"]) == 1
+        # Mark merchant as safe
+        r = await client.patch(
+            f"/merchants/{m.id}",
+            json={"name": "ACME", "location": None, "not_suspicious": True},
+        )
+        assert r.status_code == 200
+        assert r.json()["not_suspicious"] is True
+        # Transaction should no longer appear in suspicious list
+        r = await client.get("/transactions", params={"suspicious": "true"})
+        assert len(r.json()["items"]) == 0
+
     async def test_merge_success(
         self, client, make_account, make_merchant, make_transaction
     ):
@@ -308,6 +330,34 @@ class TestAccounts:
         # Transactions are gone
         r = await client.get("/transactions")
         assert r.json()["total_count"] == 0
+
+    async def test_list_accounts_includes_simplefin_raw_json(
+        self, client, db_session, make_account
+    ):
+        import json
+
+        acct = await make_account("Checking")
+        acct.simplefin_raw_json = json.dumps({"id": "sfin-1", "balance": "1234.56"})
+        await db_session.commit()
+
+        r = await client.get("/accounts")
+        assert r.status_code == 200
+        items = r.json()["items"]
+        assert len(items) == 1
+        item = items[0]
+        assert "simplefin_raw_json" in item
+        parsed = json.loads(item["simplefin_raw_json"])
+        assert parsed["id"] == "sfin-1"
+        assert parsed["balance"] == "1234.56"
+
+    async def test_list_accounts_simplefin_raw_json_null_for_csv(
+        self, client, make_account
+    ):
+        await make_account("Savings")
+        r = await client.get("/accounts")
+        assert r.status_code == 200
+        item = r.json()["items"][0]
+        assert item["simplefin_raw_json"] is None
 
 
 # ---------------------------------------------------------------------------
@@ -636,6 +686,84 @@ class TestTransactions:
         assert items[0]["description"] == "Flagged"
         assert items[0]["suspicious_score"] == 60
 
+    async def test_patch_sets_suspicious_override(
+        self, client, make_account, make_transaction
+    ):
+        acct = await make_account()
+        tx = await make_transaction(acct.id, description="Flagged", suspicious_score=60)
+        # Verify it appears in suspicious list before override
+        r = await client.get("/transactions", params={"suspicious": "true"})
+        assert len(r.json()["items"]) == 1
+        # Dismiss it
+        r = await client.patch(
+            f"/transactions/{tx.id}",
+            json={
+                "description": "Flagged",
+                "merchant_name": None,
+                "category": None,
+                "subcategory": None,
+                "notes": None,
+                "suspicious_override": True,
+            },
+        )
+        assert r.status_code == 200
+        assert r.json()["suspicious_override"] is True
+        # Should no longer appear in suspicious list
+        r = await client.get("/transactions", params={"suspicious": "true"})
+        assert len(r.json()["items"]) == 0
+
+    async def test_list_includes_is_pending(
+        self, client, make_account, make_transaction
+    ):
+        acct = await make_account()
+        await make_transaction(acct.id, description="Posted", is_pending=False)
+        await make_transaction(acct.id, description="Pending", is_pending=True)
+        r = await client.get("/transactions")
+        assert r.status_code == 200
+        items = r.json()["items"]
+        assert len(items) == 2
+        by_desc = {item["description"]: item for item in items}
+        assert by_desc["Posted"]["is_pending"] is False
+        assert by_desc["Pending"]["is_pending"] is True
+
+    async def test_list_includes_simplefin_raw_json(
+        self, client, db_session, make_account, make_transaction
+    ):
+        import json
+
+        acct = await make_account()
+        tx = await make_transaction(acct.id, description="Coffee")
+        tx.simplefin_raw_json = json.dumps({"id": "tx-abc", "amount": "-3.50"})
+        await db_session.commit()
+
+        r = await client.get("/transactions")
+        assert r.status_code == 200
+        items = r.json()["items"]
+        assert len(items) == 1
+        assert "simplefin_raw_json" in items[0]
+        parsed = json.loads(items[0]["simplefin_raw_json"])
+        assert parsed["id"] == "tx-abc"
+
+    async def test_list_simplefin_raw_json_null_for_csv(
+        self, client, make_account, make_transaction
+    ):
+        acct = await make_account()
+        await make_transaction(acct.id)
+        r = await client.get("/transactions")
+        assert r.status_code == 200
+        assert r.json()["items"][0]["simplefin_raw_json"] is None
+
+    async def test_list_filter_pending(self, client, make_account, make_transaction):
+        acct = await make_account()
+        await make_transaction(acct.id, description="Posted", is_pending=False)
+        await make_transaction(acct.id, description="Pending", is_pending=True)
+        r = await client.get("/transactions", params={"pending": "true"})
+        assert r.status_code == 200
+        items = r.json()["items"]
+        assert len(items) == 1
+        assert items[0]["description"] == "Pending"
+        assert items[0]["is_pending"] is True
+
     async def test_list_filter_date_range(self, client, make_account, make_transaction):
         acct = await make_account()
         await make_transaction(acct.id, txn_date=date(2024, 1, 10))
@@ -783,11 +911,38 @@ class TestTransactions:
         savings = await make_account("Savings")
         await make_transaction(checking.id)
         await make_transaction(savings.id)
-        r = await client.get("/transactions", params={"account": "check"})
+        r = await client.get("/transactions", params={"account": "Checking"})
         assert r.status_code == 200
         items = r.json()["items"]
         assert len(items) == 1
         assert items[0]["account"] == "Checking"
+
+    async def test_list_filter_account_multi(
+        self, client, make_account, make_transaction
+    ):
+        checking = await make_account("Checking")
+        savings = await make_account("Savings")
+        other = await make_account("Other")
+        await make_transaction(checking.id)
+        await make_transaction(savings.id)
+        await make_transaction(other.id)
+        r = await client.get(
+            "/transactions", params=[("account", "Checking"), ("account", "Savings")]
+        )
+        assert r.status_code == 200
+        items = r.json()["items"]
+        assert len(items) == 2
+        assert {i["account"] for i in items} == {"Checking", "Savings"}
+
+    async def test_list_filter_account_exact_match(
+        self, client, make_account, make_transaction
+    ):
+        checking = await make_account("Checking")
+        await make_transaction(checking.id)
+        # Substring should NOT match (exact only now)
+        r = await client.get("/transactions", params={"account": "Check"})
+        assert r.status_code == 200
+        assert r.json()["items"] == []
 
     async def test_list_filter_uncategorized(
         self, client, make_account, make_category, make_transaction
@@ -3749,6 +3904,41 @@ class TestSimplefinRoutes:
     async def test_delete_connection_not_found(self, client):
         r = await client.delete("/simplefin/connection")
         assert r.status_code == 404
+
+    async def test_reset_cursor_no_connection_returns_404(self, client):
+        r = await client.post("/simplefin/connection/reset-cursor")
+        assert r.status_code == 404
+
+    async def test_reset_cursor_clears_last_cursor_and_last_synced(
+        self, client, db_session, mocker
+    ):
+        from datetime import datetime
+
+        access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
+        mocker.patch(
+            "budget.main.asyncio.to_thread",
+            new=AsyncMock(return_value=access_url),
+        )
+        token = self._make_token("https://claim.example.com/claim/TOKEN")
+        await client.post("/simplefin/connect", json={"setup_token": token})
+
+        # Manually set last_cursor and last_synced_at
+        conn = (await db_session.execute(select(SimplefinConnection))).scalar_one()
+        conn.last_cursor = 1700000000
+        conn.last_synced_at = datetime(2024, 1, 1)
+        await db_session.commit()
+
+        r = await client.post("/simplefin/connection/reset-cursor")
+        assert r.status_code == 204
+
+        await db_session.refresh(conn)
+        assert conn.last_cursor is None
+        assert conn.last_synced_at is None
+
+        # GET /simplefin/connection reflects the reset
+        r2 = await client.get("/simplefin/connection")
+        assert r2.status_code == 200
+        assert r2.json()["last_synced_at"] is None
 
     async def test_sync_no_connection_returns_400(self, client, mocker):
         mocker.patch("budget.main._enrichment_queue.enqueue")

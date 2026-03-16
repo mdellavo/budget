@@ -838,7 +838,11 @@ class AccountQueries:
         return account
 
     async def find_or_create_for_simplefin(
-        self, sfin_account_id: str, name: str, institution: str | None
+        self,
+        sfin_account_id: str,
+        name: str,
+        institution: str | None,
+        raw_json: str | None = None,
     ) -> Account:
         """Lookup by simplefin_account_id first, then by name, then create."""
         stmt = select(Account).where(Account.simplefin_account_id == sfin_account_id)
@@ -846,17 +850,23 @@ class AccountQueries:
             stmt = stmt.where(Account.user_id == self.user_id)
         account = (await self.db.execute(stmt)).scalar_one_or_none()
         if account is not None:
+            account.name = name
+            account.institution = institution
+            account.simplefin_raw_json = raw_json
             return account
         # Fallback: look up by name
         account = await self.find_by_name(name)
         if account is not None:
             account.simplefin_account_id = sfin_account_id
+            account.institution = institution
+            account.simplefin_raw_json = raw_json
             return account
         # Create new
         account = Account(
             name=name,
             institution=institution,
             simplefin_account_id=sfin_account_id,
+            simplefin_raw_json=raw_json,
             user_id=self.user_id,
         )
         self.db.add(account)
@@ -950,6 +960,7 @@ class AccountQueries:
                     Account.institution,
                     Account.account_type,
                     Account.created_at,
+                    Account.simplefin_raw_json,
                     txn_count_expr.label("transaction_count"),
                     txn_total_expr.label("total_amount"),
                 )
@@ -1181,6 +1192,7 @@ class CsvImportQueries:
                             and_(
                                 Transaction.suspicious_score.isnot(None),
                                 Transaction.suspicious_score >= 50,
+                                Transaction.suspicious_override == False,  # noqa: E712
                             ),
                             1,
                         ),
@@ -1563,7 +1575,7 @@ class TransactionQueries:
         merchant=None,
         category=None,
         subcategory=None,
-        account=None,
+        account: list[str] | None = None,
         import_id=None,
         simplefin_sync_id=None,
         is_recurring=None,
@@ -1575,6 +1587,7 @@ class TransactionQueries:
         tag=None,
         low_confidence=None,
         suspicious=None,
+        pending=None,
     ) -> list:
         conditions = []
         if self.user_id is not None:
@@ -1606,8 +1619,10 @@ class TransactionQueries:
                 Subcategory.name.ilike(f"%{subcategory}%")
             )
             conditions.append(Transaction.subcategory_id.in_(sub_ids))
-        if account:
-            account_ids = select(Account.id).where(Account.name.ilike(f"%{account}%"))
+        if account:  # account is list[str]
+            account_ids = select(Account.id).where(Account.name.in_(account))
+            if self.user_id is not None:
+                account_ids = account_ids.where(Account.user_id == self.user_id)
             conditions.append(Transaction.account_id.in_(account_ids))
         if import_id is not None:
             conditions.append(Transaction.csv_import_id == import_id)
@@ -1629,6 +1644,19 @@ class TransactionQueries:
         if suspicious:
             conditions.append(Transaction.suspicious_score.isnot(None))
             conditions.append(Transaction.suspicious_score >= 50)
+            conditions.append(Transaction.suspicious_override == False)  # noqa: E712
+            conditions.append(
+                or_(
+                    Transaction.merchant_id.is_(None),
+                    ~Transaction.merchant.has(
+                        Merchant.not_suspicious == True  # noqa: E712
+                    ),
+                )
+            )
+        if pending is True:
+            conditions.append(Transaction.is_pending == True)  # noqa: E712
+        elif pending is False:
+            conditions.append(Transaction.is_pending == False)  # noqa: E712
         if cardholder:
             ch_ids = select(CardHolder.id).where(
                 or_(
@@ -2540,6 +2568,15 @@ class SimplefinQueries:
             .where(SimplefinConnection.id == connection_id)
             .values(last_cursor=cursor_ts, last_synced_at=datetime.utcnow())
         )
+
+    async def reset_cursor(self) -> bool:
+        """Clear last_cursor and last_synced_at so next sync fetches last 6 months."""
+        conn = await self.get_connection()
+        if conn is None:
+            return False
+        conn.last_cursor = None
+        conn.last_synced_at = None
+        return True
 
     async def reset_for_reenrichment(self, sync_id: int) -> None:
         await self.db.execute(

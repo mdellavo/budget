@@ -15,6 +15,7 @@ function makeTx(overrides: Partial<TransactionItem> = {}): TransactionItem {
     amount: "-500.00",
     account_id: 1,
     account: "Checking",
+    merchant_id: null,
     merchant: null,
     merchant_website: null,
     category: "Cash",
@@ -33,6 +34,9 @@ function makeTx(overrides: Partial<TransactionItem> = {}): TransactionItem {
     confidence_score: null,
     suspicious_score: 72,
     suspicious_reason: "Large ATM withdrawal at an unfamiliar location.",
+    suspicious_override: false,
+    is_pending: false,
+    simplefin_raw_json: null,
     ...overrides,
   };
 }
@@ -83,7 +87,7 @@ describe("SuspiciousPage", () => {
     expect(screen.getByText("International charge from unknown merchant.")).toBeInTheDocument();
   });
 
-  it("shows em dash when suspicious_reason is null", async () => {
+  it("shows no reason line when suspicious_reason is null", async () => {
     server.use(
       http.get("/api/transactions", () =>
         HttpResponse.json({
@@ -97,9 +101,8 @@ describe("SuspiciousPage", () => {
     );
     renderPage();
     await screen.findByText("Sketchy ATM");
-    // The reason column should show "—"
-    const dashes = screen.getAllByText("—");
-    expect(dashes.length).toBeGreaterThan(0);
+    // No reason text should appear
+    expect(screen.queryByText(/unfamiliar location/i)).not.toBeInTheDocument();
   });
 
   it("shows filter bar with From, Description, Account labels", async () => {
@@ -201,7 +204,7 @@ describe("SuspiciousPage", () => {
     await waitFor(() => expect(spy).toHaveBeenCalledWith("42"));
   });
 
-  it("does not show action buttons (read-only, no re-enrich)", async () => {
+  it("shows Not suspicious button per row", async () => {
     server.use(
       http.get("/api/transactions", () =>
         HttpResponse.json({
@@ -215,8 +218,68 @@ describe("SuspiciousPage", () => {
     );
     renderPage();
     await screen.findByText("Sketchy ATM");
-    // Only the Apply button from the filter bar; no re-enrich or action buttons
-    const buttons = screen.getAllByRole("button");
-    expect(buttons.every((b) => /apply/i.test(b.textContent ?? ""))).toBe(true);
+    expect(screen.getByRole("button", { name: /not suspicious/i })).toBeInTheDocument();
+  });
+
+  it("dismiss button calls updateTransaction with suspicious_override true and removes row", async () => {
+    const user = userEvent.setup();
+    const tx = makeTx({ id: 7, description: "Odd Purchase" });
+    server.use(
+      http.get("/api/transactions", () =>
+        HttpResponse.json({
+          items: [tx],
+          has_more: false,
+          next_cursor: null,
+          total_count: 1,
+          total_amount: "-500.00",
+        })
+      ),
+      http.patch("/api/transactions/7", async ({ request }) => {
+        const body = await request.json();
+        return HttpResponse.json({ ...tx, ...(body as object) });
+      })
+    );
+    renderPage();
+    await screen.findByText("Odd Purchase");
+    await user.click(screen.getByRole("button", { name: /not suspicious/i }));
+    await waitFor(() => expect(screen.queryByText("Odd Purchase")).not.toBeInTheDocument());
+  });
+
+  it("mark merchant safe button dismisses all rows from that merchant", async () => {
+    const user = userEvent.setup();
+    const tx1 = makeTx({ id: 1, description: "Charge A", merchant_id: 5, merchant: "ACME" });
+    const tx2 = makeTx({ id: 2, description: "Charge B", merchant_id: 5, merchant: "ACME" });
+    server.use(
+      http.get("/api/transactions", () =>
+        HttpResponse.json({
+          items: [tx1, tx2],
+          has_more: false,
+          next_cursor: null,
+          total_count: 2,
+          total_amount: "-1000.00",
+        })
+      ),
+      http.patch("/api/merchants/5", async ({ request }) => {
+        const body = await request.json();
+        return HttpResponse.json({
+          id: 5,
+          name: "ACME",
+          location: null,
+          website: null,
+          not_suspicious: true,
+          transaction_count: 2,
+          total_amount: "-1000.00",
+          ...(body as object),
+        });
+      })
+    );
+    renderPage();
+    await screen.findByText("Charge A");
+    const safeBtns = screen.getAllByRole("button", { name: /never flag acme/i });
+    await user.click(safeBtns[0]);
+    await waitFor(() => {
+      expect(screen.queryByText("Charge A")).not.toBeInTheDocument();
+      expect(screen.queryByText("Charge B")).not.toBeInTheDocument();
+    });
   });
 });

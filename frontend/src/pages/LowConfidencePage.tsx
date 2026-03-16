@@ -4,6 +4,7 @@ import { listTransactions, reEnrichTransactions } from "../api/client";
 import HelpIcon from "../components/HelpIcon";
 import { formatCurrency, amountColor } from "../lib/format";
 import type { TransactionItem } from "../types";
+import { TransactionDetailModal, EditTransactionModal } from "./TransactionsPage";
 
 const EMPTY_FILTERS = {
   dateFrom: "",
@@ -34,6 +35,8 @@ export default function LowConfidencePage() {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [enriching, setEnriching] = useState(false);
+  const [viewingTx, setViewingTx] = useState<TransactionItem | null>(null);
+  const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
 
   const allRows = pages.flat();
 
@@ -52,7 +55,7 @@ export default function LowConfidencePage() {
       ...(activeFilters.dateFrom && { date_from: activeFilters.dateFrom }),
       ...(activeFilters.dateTo && { date_to: activeFilters.dateTo }),
       ...(activeFilters.description && { description: activeFilters.description }),
-      ...(activeFilters.account && { account: activeFilters.account }),
+      ...(activeFilters.account && { account: [activeFilters.account] }),
       ...(activeFilters.amountMin && { amount_min: activeFilters.amountMin }),
       ...(activeFilters.amountMax && { amount_max: activeFilters.amountMax }),
       ...(activeFilters.category && { category: activeFilters.category }),
@@ -81,7 +84,7 @@ export default function LowConfidencePage() {
         ...(activeFilters.dateFrom && { date_from: activeFilters.dateFrom }),
         ...(activeFilters.dateTo && { date_to: activeFilters.dateTo }),
         ...(activeFilters.description && { description: activeFilters.description }),
-        ...(activeFilters.account && { account: activeFilters.account }),
+        ...(activeFilters.account && { account: [activeFilters.account] }),
         ...(activeFilters.amountMin && { amount_min: activeFilters.amountMin }),
         ...(activeFilters.amountMax && { amount_max: activeFilters.amountMax }),
         ...(activeFilters.category && { category: activeFilters.category }),
@@ -280,6 +283,13 @@ export default function LowConfidencePage() {
       {allRows.length > 0 && (
         <>
           <div className="mb-3 flex items-center gap-3">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              onChange={(e) => toggleAll(e.target.checked)}
+              className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+              aria-label="Select all"
+            />
             <span className="text-sm text-gray-600">
               {selected.size > 0 ? `${selected.size} selected` : ""}
             </span>
@@ -294,74 +304,66 @@ export default function LowConfidencePage() {
               </button>
             )}
           </div>
-          <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-200 text-xs text-gray-500 uppercase tracking-wide bg-gray-50">
-                    <th className="px-4 py-2 w-8">
-                      <input
-                        type="checkbox"
-                        checked={allSelected}
-                        onChange={(e) => toggleAll(e.target.checked)}
-                        className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-                        aria-label="Select all"
-                      />
-                    </th>
-                    <th className="px-4 py-2 text-left">Score</th>
-                    <th className="px-4 py-2 text-left">Date</th>
-                    <th className="px-4 py-2 text-left">Account</th>
-                    <th className="px-4 py-2 text-left">Description</th>
-                    <th className="px-4 py-2 text-right">Amount</th>
-                    <th className="px-4 py-2 text-left">Raw Description</th>
-                    <th className="px-4 py-2 text-left">Category</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50">
-                  {allRows.map((tx) => (
-                    <tr
-                      key={tx.id}
-                      className={`hover:bg-gray-50 cursor-pointer ${selected.has(tx.id) ? "bg-indigo-50" : ""}`}
-                      onClick={() => toggle(tx.id)}
+          <ul className="divide-y divide-gray-100 bg-white rounded-lg border border-gray-200 shadow-sm">
+            {allRows.map((tx) => (
+              <li
+                key={tx.id}
+                className={`px-4 py-3 flex gap-3 cursor-pointer hover:bg-gray-50 ${selected.has(tx.id) ? "bg-indigo-50" : ""}`}
+                onClick={() => toggle(tx.id)}
+              >
+                <div className="pt-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                  <input
+                    type="checkbox"
+                    checked={selected.has(tx.id)}
+                    onChange={() => toggle(tx.id)}
+                    className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-medium text-gray-900 truncate">{tx.description}</span>
+                    <div
+                      className="flex items-center gap-3 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      <td className="px-4 py-2">
-                        <input
-                          type="checkbox"
-                          checked={selected.has(tx.id)}
-                          onChange={() => toggle(tx.id)}
-                          onClick={(e) => e.stopPropagation()}
-                          className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-                        />
-                      </td>
-                      <td className="px-4 py-2">
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-amber-50 text-amber-700">
-                          {tx.confidence_score}/100
-                        </span>
-                      </td>
-                      <td className="px-4 py-2 text-gray-500 whitespace-nowrap">{tx.date}</td>
-                      <td className="px-4 py-2 text-gray-500 whitespace-nowrap">{tx.account}</td>
-                      <td className="px-4 py-2 text-gray-900 max-w-xs truncate">
-                        {tx.description}
-                      </td>
-                      <td className={`px-4 py-2 text-right font-mono ${amountColor(tx.amount)}`}>
+                      <span className={`font-mono text-sm ${amountColor(tx.amount)}`}>
                         {formatCurrency(tx.amount)}
-                      </td>
-                      <td className="px-4 py-2 text-gray-400 max-w-xs truncate">
-                        {tx.raw_description ?? "—"}
-                      </td>
-                      <td className="px-4 py-2 text-gray-700">
-                        {tx.category
-                          ? tx.subcategory
-                            ? `${tx.category} / ${tx.subcategory}`
-                            : tx.category
-                          : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                      </span>
+                      <button
+                        onClick={() => setViewingTx(tx)}
+                        className="text-gray-400 hover:text-indigo-600 transition-colors"
+                        aria-label={`Edit ${tx.description}`}
+                      >
+                        ✎
+                      </button>
+                    </div>
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-gray-500">
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 font-medium">
+                      {tx.confidence_score}/100
+                    </span>
+                    <span>{tx.date}</span>
+                    <span>·</span>
+                    <span>{tx.account}</span>
+                    {tx.category && (
+                      <>
+                        <span>·</span>
+                        <span>
+                          {tx.category}
+                          {tx.subcategory ? ` / ${tx.subcategory}` : ""}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  {tx.raw_description && (
+                    <div className="mt-0.5 text-xs text-gray-400 truncate italic">
+                      Raw: {tx.raw_description}
+                    </div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
           {hasMore && (
             <div className="mt-4 text-center">
               <button
@@ -377,6 +379,32 @@ export default function LowConfidencePage() {
             </div>
           )}
         </>
+      )}
+      {viewingTx && !editingTx && (
+        <TransactionDetailModal
+          tx={viewingTx}
+          onClose={() => setViewingTx(null)}
+          onEdit={(tx) => {
+            setViewingTx(null);
+            setEditingTx(tx);
+          }}
+        />
+      )}
+      {editingTx && (
+        <EditTransactionModal
+          tx={editingTx}
+          onClose={() => setEditingTx(null)}
+          onSaved={(updated) => {
+            setPages((prev) =>
+              prev.map((page) =>
+                page
+                  .map((t) => (t.id === updated.id ? updated : t))
+                  .filter((t) => (t.confidence_score ?? 0) < 60)
+              )
+            );
+            setEditingTx(null);
+          }}
+        />
       )}
     </div>
   );

@@ -33,8 +33,9 @@ function makeTransfer(overrides: Partial<TransactionItem> = {}): TransactionItem
     confidence_score: null,
     suspicious_score: null,
     suspicious_reason: null,
+    is_pending: false,
     ...overrides,
-  };
+  } as TransactionItem;
 }
 
 function renderPage() {

@@ -57,7 +57,8 @@ describe("AccountsPage", () => {
     expect(screen.getByText("100")).toBeInTheDocument();
   });
 
-  it("account name links navigate to /transactions?account=<name>", async () => {
+  it("clicking account name opens the details modal", async () => {
+    const user = userEvent.setup();
     server.use(
       http.get("/api/accounts", () =>
         HttpResponse.json({
@@ -68,8 +69,8 @@ describe("AccountsPage", () => {
       )
     );
     renderPage();
-    const link = await screen.findByRole("link", { name: "Chase Checking" });
-    expect(link).toHaveAttribute("href", "/transactions?account=Chase%20Checking");
+    await user.click(await screen.findByRole("button", { name: "Chase Checking" }));
+    expect(screen.getByRole("heading", { name: "Chase Checking" })).toBeInTheDocument();
   });
 
   it("shows empty state when no accounts found", async () => {
@@ -185,22 +186,7 @@ describe("AccountsPage", () => {
     });
   });
 
-  it("shows edit button on each account row", async () => {
-    server.use(
-      http.get("/api/accounts", () =>
-        HttpResponse.json({
-          items: [ACCOUNT_1],
-          has_more: false,
-          next_cursor: null,
-        })
-      )
-    );
-    renderPage();
-    await screen.findByText("Chase Checking");
-    expect(screen.getByRole("button", { name: /edit chase checking/i })).toBeInTheDocument();
-  });
-
-  it("opens edit modal when edit button clicked", async () => {
+  it("opens edit modal via details modal Edit button", async () => {
     const user = userEvent.setup();
     server.use(
       http.get("/api/accounts", () =>
@@ -212,8 +198,8 @@ describe("AccountsPage", () => {
       )
     );
     renderPage();
-    await screen.findByText("Chase Checking");
-    await user.click(screen.getByRole("button", { name: /edit chase checking/i }));
+    await user.click(await screen.findByRole("button", { name: "Chase Checking" }));
+    await user.click(screen.getByRole("button", { name: /^edit$/i }));
     expect(screen.getByText("Edit account")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Chase Checking")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Chase")).toBeInTheDocument();
@@ -241,8 +227,8 @@ describe("AccountsPage", () => {
       )
     );
     renderPage();
-    await screen.findByText("Chase Checking");
-    await user.click(screen.getByRole("button", { name: /edit chase checking/i }));
+    await user.click(await screen.findByRole("button", { name: "Chase Checking" }));
+    await user.click(screen.getByRole("button", { name: /^edit$/i }));
 
     const nameInput = screen.getByDisplayValue("Chase Checking");
     await user.clear(nameInput);
@@ -254,7 +240,7 @@ describe("AccountsPage", () => {
     expect(screen.getByText("Updated Checking")).toBeInTheDocument();
   });
 
-  it("closes modal on cancel", async () => {
+  it("closes edit modal on cancel", async () => {
     const user = userEvent.setup();
     server.use(
       http.get("/api/accounts", () =>
@@ -266,8 +252,8 @@ describe("AccountsPage", () => {
       )
     );
     renderPage();
-    await screen.findByText("Chase Checking");
-    await user.click(screen.getByRole("button", { name: /edit chase checking/i }));
+    await user.click(await screen.findByRole("button", { name: "Chase Checking" }));
+    await user.click(screen.getByRole("button", { name: /^edit$/i }));
     expect(screen.getByText("Edit account")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /cancel/i }));
     await waitFor(() => expect(screen.queryByText("Edit account")).not.toBeInTheDocument());
@@ -285,8 +271,8 @@ describe("AccountsPage", () => {
       )
     );
     renderPage();
-    await screen.findByText("Chase Checking");
-    await user.click(screen.getByRole("button", { name: /edit chase checking/i }));
+    await user.click(await screen.findByRole("button", { name: "Chase Checking" }));
+    await user.click(screen.getByRole("button", { name: /^edit$/i }));
     await user.click(screen.getByText(/delete account and all transactions/i));
     expect(screen.getByText(/This will permanently delete/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /confirm delete/i })).toBeInTheDocument();
@@ -305,14 +291,109 @@ describe("AccountsPage", () => {
       http.delete("/api/accounts/1", () => new HttpResponse(null, { status: 204 }))
     );
     renderPage();
-    await screen.findByText("Chase Checking");
-    await user.click(screen.getByRole("button", { name: /edit chase checking/i }));
+    await user.click(await screen.findByRole("button", { name: "Chase Checking" }));
+    await user.click(screen.getByRole("button", { name: /^edit$/i }));
     await user.click(screen.getByText(/delete account and all transactions/i));
     await user.click(screen.getByRole("button", { name: /confirm delete/i }));
 
     await waitFor(() => expect(screen.queryByText("Edit account")).not.toBeInTheDocument());
     expect(screen.queryByText("Chase Checking")).not.toBeInTheDocument();
     expect(screen.getByText("Wells Savings")).toBeInTheDocument();
+  });
+
+  it("opens view details modal when account name is clicked", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/accounts", () =>
+        HttpResponse.json({
+          items: [ACCOUNT_1],
+          has_more: false,
+          next_cursor: null,
+        })
+      )
+    );
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Chase Checking" }));
+    expect(screen.getByRole("heading", { name: "Chase Checking" })).toBeInTheDocument();
+  });
+
+  it("details modal has a link to transactions", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/accounts", () =>
+        HttpResponse.json({
+          items: [ACCOUNT_1],
+          has_more: false,
+          next_cursor: null,
+        })
+      )
+    );
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Chase Checking" }));
+    const link = screen.getByRole("link", { name: /view transactions/i });
+    expect(link).toHaveAttribute("href", "/transactions?account=Chase%20Checking");
+  });
+
+  it("shows account fields in view details modal", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/accounts", () =>
+        HttpResponse.json({
+          items: [ACCOUNT_1],
+          has_more: false,
+          next_cursor: null,
+        })
+      )
+    );
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Chase Checking" }));
+    // institution, type, txn count appear in both the table and the modal
+    expect(screen.getAllByText("Chase").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("checking").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("100").length).toBeGreaterThan(0);
+    // total amount rendered as currency
+    expect(screen.getAllByText("-$2,500.00").length).toBeGreaterThan(0);
+  });
+
+  it("shows SimpleFIN raw data section when simplefin_raw_json is present", async () => {
+    const user = userEvent.setup();
+    const accountWithSf = {
+      ...ACCOUNT_1,
+      simplefin_raw_json: JSON.stringify({ id: "sf-123", balance: "1000.00" }),
+    };
+    server.use(
+      http.get("/api/accounts", () =>
+        HttpResponse.json({
+          items: [accountWithSf],
+          has_more: false,
+          next_cursor: null,
+        })
+      )
+    );
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Chase Checking" }));
+    expect(screen.getByText("SimpleFIN raw data")).toBeInTheDocument();
+    expect(screen.getByText(/sf-123/)).toBeInTheDocument();
+  });
+
+  it("closes view details modal when Close button is clicked", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/accounts", () =>
+        HttpResponse.json({
+          items: [ACCOUNT_1],
+          has_more: false,
+          next_cursor: null,
+        })
+      )
+    );
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Chase Checking" }));
+    expect(screen.getByRole("heading", { name: "Chase Checking" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^close$/i }));
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "Chase Checking" })).not.toBeInTheDocument()
+    );
   });
 
   it("reverses sort direction when the same column header is clicked twice", async () => {
