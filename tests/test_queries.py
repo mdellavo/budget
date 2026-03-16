@@ -511,7 +511,7 @@ class TestTransactionQueries:
 
     async def test_build_conditions_account(self, db_session):
         txq = TransactionQueries(db_session)
-        conds = txq.build_conditions(account="Checking")
+        conds = txq.build_conditions(account=["Checking"])
         assert len(conds) == 1
 
     async def test_build_conditions_import_id(self, db_session):

@@ -897,7 +897,9 @@ async def _run_simplefin_sync(
                 len(pending_list),
             )
             for tx in tx_list:
-                all_transactions.append((account.id, tx, False))
+                all_transactions.append(
+                    (account.id, tx, bool(tx.get("pending", False)))
+                )
             for tx in pending_list:
                 all_transactions.append((account.id, tx, True))
         await db.commit()

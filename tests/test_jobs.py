@@ -1116,6 +1116,109 @@ class TestRunSimplefinSyncJob:
 
         asyncio.run(eng.dispose())
 
+    def test_pending_in_transactions_array(self, mocker):
+        """A transaction in transactions[] with pending=true should be stored as is_pending=True."""
+        import asyncio
+
+        from budget.jobs import run_simplefin_sync_job
+        from budget.models import SimplefinConnection, SimplefinSync
+
+        eng = asyncio.run(self._setup_db())
+        factory = async_sessionmaker(
+            bind=eng, class_=AsyncSession, expire_on_commit=False
+        )
+
+        async def _seed():
+            async with factory() as session:
+                conn = SimplefinConnection(
+                    user_id=1,
+                    access_url="https://user:pass@bridge.example.com/v1/TOKEN",
+                )
+                session.add(conn)
+                await session.flush()
+                sync = SimplefinSync(
+                    user_id=1,
+                    connection_id=conn.id,
+                    row_count=0,
+                    status="in-progress",
+                )
+                session.add(sync)
+                await session.commit()
+                return conn.id, sync.id
+
+        conn_id, sync_id = asyncio.run(_seed())
+
+        mocker.patch("budget.jobs.AsyncSessionLocal", factory)
+        # Transaction appears in transactions[] but has "pending": true in its payload
+        mocker.patch(
+            "budget.jobs._requests.get",
+            return_value=_MockResponse(
+                {
+                    "accounts": [
+                        {
+                            "id": "sfin-acct-1",
+                            "name": "Test Checking",
+                            "transactions": [
+                                {
+                                    "id": "tx-still-pending",
+                                    "description": "Clearing Purchase",
+                                    "amount": "-42.00",
+                                    "posted": 1700000000,
+                                    "pending": True,
+                                },
+                            ],
+                            "pending": [],
+                        }
+                    ]
+                }
+            ),
+        )
+        mocker.patch(
+            "budget.jobs.enricher._enrich_batch",
+            return_value=(
+                [
+                    {
+                        "index": 0,
+                        "description": "Clearing Purchase",
+                        "merchant_name": None,
+                        "merchant_location": None,
+                        "category": None,
+                        "subcategory": None,
+                        "is_recurring": False,
+                        "confidence_score": 80,
+                        "suspicious_score": 0,
+                        "suspicious_reason": None,
+                    }
+                ],
+                0,
+                0,
+            ),
+        )
+
+        run_simplefin_sync_job(sync_id=sync_id, connection_id=conn_id, user_id=1)
+
+        async def _verify():
+            async with factory() as session:
+                txs = (
+                    (
+                        await session.execute(
+                            select(Transaction).where(
+                                Transaction.user_id == 1,
+                                Transaction.external_id == "tx-still-pending",
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                return txs
+
+        txs = asyncio.run(_verify())
+        assert len(txs) == 1
+        assert txs[0].is_pending is True
+
+        asyncio.run(eng.dispose())
+
     def test_existing_account_fields_updated_on_sync(self, mocker):
         """Existing account name and institution should be updated from SimpleFIN data."""
         import asyncio

@@ -422,7 +422,7 @@ export function EditTransactionModal({ tx, onClose, onSaved }: EditTransactionMo
           <div>
             <span className="font-medium">Account:</span> {tx.account}
           </div>
-          {(tx.payment_channel || tx.is_refund || tx.is_international) && (
+          {(tx.payment_channel || tx.is_refund || tx.is_international || tx.is_pending) && (
             <div className="flex gap-2 flex-wrap pt-0.5">
               {tx.payment_channel && (
                 <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-600 font-mono">
@@ -437,6 +437,11 @@ export function EditTransactionModal({ tx, onClose, onSaved }: EditTransactionMo
               {tx.is_international && (
                 <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-sky-50 text-sky-700">
                   international
+                </span>
+              )}
+              {tx.is_pending && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-600">
+                  pending
                 </span>
               )}
             </div>
