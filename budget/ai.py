@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 import logging
 import time
 from datetime import date
@@ -568,8 +569,6 @@ class ReportSummarizer:
         report_data:  the full monthly/yearly report dict (summary + category_breakdown)
         Returns: ({ narrative, insights, recommendations }, input_tokens, output_tokens)
         """
-        import json
-
         client = anthropic.Anthropic()
         user_content = (
             f"Period: {period_label}\n\n"

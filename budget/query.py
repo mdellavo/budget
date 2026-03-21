@@ -28,6 +28,14 @@ from .models import (
 )
 
 
+def _paginate(rows: Sequence, limit: int) -> tuple[list, bool, int | None]:
+    """Shared keyset-cursor pagination helper used by all paginated query methods."""
+    has_more = len(rows) > limit
+    items = list(rows[:limit])
+    next_cursor = items[-1].id if has_more and items else None
+    return items, has_more, next_cursor
+
+
 class AnalyticsQueries:
     def __init__(self, db: AsyncSession, user_id: int | None = None) -> None:
         self.db = db
@@ -49,7 +57,7 @@ class AnalyticsQueries:
         self,
         date_from: date | None = None,
         date_to: date | None = None,
-    ) -> list:
+    ) -> Sequence:
         stmt = (
             select(
                 Transaction.date,
@@ -84,8 +92,7 @@ class AnalyticsQueries:
         rows = (await self.db.execute(stmt)).all()
         return [r.month for r in rows]
 
-    async def get_month_stats(self, month: str) -> dict:
-        month_filter = func.strftime("%Y-%m", Transaction.date) == month
+    async def _get_period_stats(self, period_filter: object) -> dict:
         user_filters = self._user_filter()
         transfer_filter = or_(
             Subcategory.category_id.is_(None),
@@ -93,7 +100,7 @@ class AnalyticsQueries:
         )
         transaction_count = (
             await self.db.scalar(
-                select(func.count(Transaction.id)).where(month_filter, *user_filters)
+                select(func.count(Transaction.id)).where(period_filter, *user_filters)  # type: ignore[arg-type]
             )
             or 0
         )
@@ -101,13 +108,13 @@ class AnalyticsQueries:
             select(func.coalesce(func.sum(Transaction.amount), 0))
             .select_from(Transaction)
             .outerjoin(Subcategory, Transaction.subcategory_id == Subcategory.id)
-            .where(month_filter, Transaction.amount > 0, *user_filters, transfer_filter)
+            .where(period_filter, Transaction.amount > 0, *user_filters, transfer_filter)  # type: ignore[arg-type]
         ) or Decimal(0)
         expenses = await self.db.scalar(
             select(func.coalesce(func.sum(Transaction.amount), 0))
             .select_from(Transaction)
             .outerjoin(Subcategory, Transaction.subcategory_id == Subcategory.id)
-            .where(month_filter, Transaction.amount < 0, *user_filters, transfer_filter)
+            .where(period_filter, Transaction.amount < 0, *user_filters, transfer_filter)  # type: ignore[arg-type]
         ) or Decimal(0)
         return {
             "transaction_count": transaction_count,
@@ -115,7 +122,12 @@ class AnalyticsQueries:
             "expenses": expenses,
         }
 
-    async def get_category_breakdown(self, month: str) -> list:
+    async def get_month_stats(self, month: str) -> dict:
+        return await self._get_period_stats(
+            func.strftime("%Y-%m", Transaction.date) == month
+        )
+
+    async def get_category_breakdown(self, month: str) -> Sequence:
         month_filter = func.strftime("%Y-%m", Transaction.date) == month
         rows = (
             await self.db.execute(
@@ -155,37 +167,11 @@ class AnalyticsQueries:
         return [r.year for r in rows]
 
     async def get_year_stats(self, year: str) -> dict:
-        year_filter = func.strftime("%Y", Transaction.date) == year
-        user_filters = self._user_filter()
-        transfer_filter = or_(
-            Subcategory.category_id.is_(None),
-            ~Subcategory.category_id.in_(self._transfer_cat_subq()),
+        return await self._get_period_stats(
+            func.strftime("%Y", Transaction.date) == year
         )
-        transaction_count = (
-            await self.db.scalar(
-                select(func.count(Transaction.id)).where(year_filter, *user_filters)
-            )
-            or 0
-        )
-        income = await self.db.scalar(
-            select(func.coalesce(func.sum(Transaction.amount), 0))
-            .select_from(Transaction)
-            .outerjoin(Subcategory, Transaction.subcategory_id == Subcategory.id)
-            .where(year_filter, Transaction.amount > 0, *user_filters, transfer_filter)
-        ) or Decimal(0)
-        expenses = await self.db.scalar(
-            select(func.coalesce(func.sum(Transaction.amount), 0))
-            .select_from(Transaction)
-            .outerjoin(Subcategory, Transaction.subcategory_id == Subcategory.id)
-            .where(year_filter, Transaction.amount < 0, *user_filters, transfer_filter)
-        ) or Decimal(0)
-        return {
-            "transaction_count": transaction_count,
-            "income": income,
-            "expenses": expenses,
-        }
 
-    async def get_year_category_breakdown(self, year: str) -> list:
+    async def get_year_category_breakdown(self, year: str) -> Sequence:
         year_filter = func.strftime("%Y", Transaction.date) == year
         rows = (
             await self.db.execute(
@@ -218,7 +204,7 @@ class AnalyticsQueries:
         self,
         date_from: str | None = None,
         date_to: str | None = None,
-    ) -> list:
+    ) -> Sequence:
         month_col = func.strftime("%Y-%m", Transaction.date)
         stmt = (
             select(
@@ -299,7 +285,7 @@ class AnalyticsQueries:
         self,
         date_from: str | None = None,
         date_to: str | None = None,
-    ) -> list:
+    ) -> Sequence:
         date_filters = []
         if date_from:
             date_filters.append(Transaction.date >= date_from)
@@ -333,7 +319,7 @@ class AnalyticsQueries:
         self,
         date_from: str | None = None,
         date_to: str | None = None,
-    ) -> list:
+    ) -> Sequence:
         date_filters = []
         if date_from:
             date_filters.append(Transaction.date >= date_from)
@@ -367,7 +353,7 @@ class AnalyticsQueries:
         self,
         date_from: str | None = None,
         date_to: str | None = None,
-    ) -> list:
+    ) -> Sequence:
         """Return merchants ranked by total expense (most negative first)."""
         date_filters = []
         if date_from:
@@ -402,7 +388,7 @@ class AnalyticsQueries:
         self,
         date_from: str | None = None,
         date_to: str | None = None,
-    ) -> list:
+    ) -> Sequence:
         date_filters = []
         if date_from:
             date_filters.append(Transaction.date >= date_from)
@@ -446,7 +432,7 @@ class CategoryQueries:
         subcategory: str | None,
         sort_by: str,
         sort_dir: str,
-    ) -> list:
+    ) -> Sequence:
         conditions = []
         if self.user_id is not None:
             conditions.append(Transaction.user_id == self.user_id)
@@ -471,7 +457,7 @@ class CategoryQueries:
             "total_amount": total_expr,
         }
         order_expr = sort_map[sort_by]
-        order_clause = order_expr.desc() if sort_dir == "desc" else order_expr.asc()
+        order_clause = order_expr.desc() if sort_dir == "desc" else order_expr.asc()  # type: ignore[attr-defined]
 
         rows = (
             await self.db.execute(
@@ -502,7 +488,7 @@ class CategoryQueries:
         ).all()
         return rows
 
-    async def list_all(self) -> list:
+    async def list_all(self) -> Sequence:
         rows = (
             await self.db.execute(
                 select(Category.name.label("cat"), Subcategory.name.label("sub"))
@@ -608,7 +594,7 @@ class CardHolderQueries:
         cache[card_number] = ch.id
         return ch.id
 
-    async def get_with_stats(self, cardholder_id: int):  # type: ignore[return]
+    async def get_with_stats(self, cardholder_id: int) -> Row | None:  # type: ignore[return]
         txn_count_expr = (
             select(func.count(Transaction.id))
             .where(Transaction.cardholder_id == CardHolder.id)
@@ -634,7 +620,7 @@ class CardHolderQueries:
         ).one_or_none()
         return row
 
-    async def update(
+    def update(
         self, cardholder: CardHolder, name: str | None, card_number: str | None
     ) -> None:
         cardholder.name = name
@@ -729,10 +715,7 @@ class CardHolderQueries:
             )
         ).all()
 
-        has_more = len(rows) > limit
-        items = rows[:limit]
-        next_cursor = items[-1].id if has_more and items else None
-        return items, has_more, next_cursor
+        return _paginate(rows, limit)
 
 
 class AccountQueries:
@@ -753,6 +736,8 @@ class AccountQueries:
     ) -> Account | None:
         acct = await self.get_by_id(account_id)
         if acct is None:
+            return None
+        if self.user_id is not None and acct.user_id != self.user_id:
             return None
         if name is not None:
             acct.name = name
@@ -970,10 +955,7 @@ class AccountQueries:
             )
         ).all()
 
-        has_more = len(rows) > limit
-        items = rows[:limit]
-        next_cursor = items[-1].id if has_more and items else None
-        return items, has_more, next_cursor
+        return _paginate(rows, limit)
 
 
 class CsvImportQueries:
@@ -1042,6 +1024,7 @@ class CsvImportQueries:
 
         if after_id is not None:
             cur = await self.db.get(CsvImport, after_id)
+            assert cur is not None
             if sort_by == "transaction_count":
                 cursor_val = await self.db.scalar(
                     select(func.count(Transaction.id)).where(
@@ -1050,7 +1033,7 @@ class CsvImportQueries:
                 )
             elif sort_by == "account":
                 cursor_val = await self.db.scalar(
-                    select(Account.name).where(Account.id == cur.account_id)
+                    select(Account.name).where(Account.id == cur.account_id)  # type: ignore[arg-type]
                 )
             else:
                 cursor_val = getattr(cur, sort_by)
@@ -1090,10 +1073,7 @@ class CsvImportQueries:
             )
         ).all()
 
-        has_more = len(rows) > limit
-        items = rows[:limit]
-        next_cursor = items[-1].id if has_more and items else None
-        return items, has_more, next_cursor
+        return _paginate(rows, limit)
 
     async def upsert(
         self,
@@ -1269,7 +1249,10 @@ class MerchantQueries:
         self.user_id = user_id
 
     async def get_by_id(self, merchant_id: int) -> Merchant | None:
-        return await self.db.get(Merchant, merchant_id)
+        stmt = select(Merchant).where(Merchant.id == merchant_id)
+        if self.user_id is not None:
+            stmt = stmt.where(Merchant.user_id == self.user_id)
+        return (await self.db.execute(stmt)).scalar_one_or_none()
 
     async def get_stats(self, merchant_id: int) -> tuple[int, Decimal]:
         count = (
@@ -1329,6 +1312,7 @@ class MerchantQueries:
 
         if after_id is not None:
             cur = await self.db.get(Merchant, after_id)
+            assert cur is not None
             if sort_by == "transaction_count":
                 cursor_val = await self.db.scalar(
                     select(func.count(Transaction.id)).where(
@@ -1342,7 +1326,7 @@ class MerchantQueries:
                     )
                 )
             else:
-                cursor_val = cur.name
+                cursor_val = cur.name  # type: ignore[assignment]
 
             id_cmp = (
                 (Merchant.id < after_id)
@@ -1376,12 +1360,9 @@ class MerchantQueries:
             )
         ).all()
 
-        has_more = len(rows) > limit
-        items = rows[:limit]
-        next_cursor = items[-1].id if has_more and items else None
-        return items, has_more, next_cursor
+        return _paginate(rows, limit)
 
-    async def update(
+    def update(
         self,
         merchant: Merchant,
         name: str,
@@ -1392,7 +1373,7 @@ class MerchantQueries:
         merchant.location = location
         merchant.website = website
 
-    async def list_for_duplicate_detection(self) -> list:
+    async def list_for_duplicate_detection(self) -> Sequence:
         txn_count_expr = (
             select(func.count(Transaction.id))
             .where(Transaction.merchant_id == Merchant.id)
@@ -1491,7 +1472,7 @@ class MerchantQueries:
             Transaction.is_excluded.is_(False),
         ]
         if self.user_id is not None:
-            cond.append(Transaction.user_id == self.user_id)
+            cond.append(Transaction.user_id == self.user_id)  # type: ignore[arg-type]
 
         mixed_ids_stmt = (
             select(Transaction.merchant_id)
@@ -1528,11 +1509,11 @@ class MerchantQueries:
 
         groups: dict[int, dict] = {}
         for txn in transactions:
-            mid = txn.merchant_id
+            mid: int = txn.merchant_id  # type: ignore[assignment]
             if mid not in groups:
                 groups[mid] = {
                     "merchant_id": mid,
-                    "merchant_name": txn.merchant.name,
+                    "merchant_name": txn.merchant.name if txn.merchant else None,
                     "categories": set(),
                     "transactions": [],
                 }
@@ -1800,19 +1781,17 @@ class TransactionQueries:
             .order_by(*order_clauses)
             .limit(limit + 1)
         )
-        rows = result.scalars().all()
+        rows = list(result.scalars().all())
 
-        has_more = len(rows) > limit
-        items = list(rows[:limit])
-        next_cursor = items[-1].id if has_more and items else None
-        return items, has_more, next_cursor
+        return _paginate(rows, limit)
 
     async def get_by_id(self, transaction_id: int) -> Transaction | None:
+        stmt = select(Transaction).where(Transaction.id == transaction_id)
+        if self.user_id is not None:
+            stmt = stmt.where(Transaction.user_id == self.user_id)
         return (
             await self.db.execute(
-                select(Transaction)
-                .where(Transaction.id == transaction_id)
-                .options(
+                stmt.options(
                     selectinload(Transaction.account),
                     selectinload(Transaction.merchant),
                     selectinload(Transaction.subcategory).selectinload(
@@ -1825,10 +1804,11 @@ class TransactionQueries:
         ).scalar_one_or_none()
 
     async def get_by_ids(self, ids: Sequence[int]) -> Sequence[Transaction]:
+        stmt = select(Transaction).where(Transaction.id.in_(ids))
+        if self.user_id is not None:
+            stmt = stmt.where(Transaction.user_id == self.user_id)
         result = await self.db.execute(
-            select(Transaction)
-            .where(Transaction.id.in_(ids))
-            .options(
+            stmt.options(
                 selectinload(Transaction.account),
                 selectinload(Transaction.merchant),
                 selectinload(Transaction.subcategory).selectinload(
@@ -1942,7 +1922,7 @@ class TransactionQueries:
     async def find_duplicates(self) -> Sequence[Sequence[Transaction]]:
         """Return groups of non-excluded transactions sharing (account, date, amount, raw_description)."""
         # Subquery: (account_id, date, amount, raw_description) combos with more than one row
-        dup_subq = select(
+        dup_sel = select(
             Transaction.account_id,
             Transaction.date,
             Transaction.amount,
@@ -1951,9 +1931,9 @@ class TransactionQueries:
             Transaction.is_excluded == False,  # noqa: E712
         )
         if self.user_id is not None:
-            dup_subq = dup_subq.where(Transaction.user_id == self.user_id)
+            dup_sel = dup_sel.where(Transaction.user_id == self.user_id)
         dup_subq = (
-            dup_subq.group_by(
+            dup_sel.group_by(
                 Transaction.account_id,
                 Transaction.date,
                 Transaction.amount,
@@ -2065,7 +2045,7 @@ class BudgetQueries:
             return [Budget.user_id == self.user_id]
         return []
 
-    async def list_with_spending(self, month: str) -> list:
+    async def list_with_spending(self, month: str) -> Sequence:
         """Return all budgets with their spending for the given YYYY-MM month."""
         month_filter = func.strftime("%Y-%m", Transaction.date) == month
 
@@ -2137,7 +2117,7 @@ class BudgetQueries:
         await self.db.flush()
         return b
 
-    async def update(self, budget: Budget, amount_limit: Decimal) -> None:
+    def update(self, budget: Budget, amount_limit: Decimal) -> None:
         budget.amount_limit = amount_limit
 
     async def delete(self, budget_id: int) -> bool:
@@ -2147,7 +2127,7 @@ class BudgetQueries:
         await self.db.delete(budget)
         return True
 
-    async def get_spending_averages(self, months: list, scope: str) -> list:
+    async def get_spending_averages(self, months: list, scope: str) -> Sequence:
         """
         Average monthly spending per category or subcategory over the given months.
         scope: "category" | "subcategory"

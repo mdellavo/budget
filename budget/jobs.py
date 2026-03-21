@@ -7,7 +7,9 @@ import logging
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlparse
 
+import anthropic
 import requests as _requests  # type: ignore[import-untyped]
 from sqlalchemy import func, select
 from sqlalchemy import update as sa_update
@@ -59,6 +61,41 @@ _SAFE_CATEGORIES = frozenset(
     )
 )
 _SO_ALLOWLIST = {"\u00a9", "\u00ae", "\u2122"}  # ©, ®, ™
+
+
+async def _apply_enrichment_to_tx(
+    tx: Transaction,
+    r: dict,
+    mq: MerchantQueries,
+    cq: CategoryQueries,
+    merchant_cache: dict,
+    category_cache: dict,
+    subcategory_cache: dict,
+) -> None:
+    """Apply a single enrichment result dict to a Transaction ORM object."""
+    mname = r.get("merchant_name")
+    if mname:
+        tx.merchant_id = await mq.find_or_create_for_enrichment(
+            mname, r.get("merchant_location"), merchant_cache, r.get("merchant_website")
+        )
+    else:
+        tx.merchant_id = None
+
+    cname, scname = r.get("category"), r.get("subcategory")
+    if cname and scname:
+        cid = await cq.find_or_create_for_enrichment(cname, category_cache)
+        tx.subcategory_id = await cq.find_or_create_subcategory_for_enrichment(
+            cid, scname, subcategory_cache, r.get("need_want")
+        )
+    else:
+        tx.subcategory_id = None
+
+    if r.get("description"):
+        tx.description = r["description"]
+    tx.is_recurring = r.get("is_recurring", False)
+    tx.confidence_score = r.get("confidence_score")
+    tx.suspicious_score = r.get("suspicious_score")
+    tx.suspicious_reason = r.get("suspicious_reason")
 
 
 def _clean_sfin_string(s: str | None) -> str | None:
@@ -183,8 +220,8 @@ async def _run_enrichment(
                 a = -a
             raw = row[desc_col].strip() if desc_col else None
             fp_list.append(_make_fingerprint(account_id, d, a, raw))
-        except (ValueError, InvalidOperation):
-            pass
+        except (ValueError, InvalidOperation) as e:
+            logger.debug("Row %d unparseable for fingerprint: %s", rows.index(row), e)
     if fp_list:
         async with AsyncSessionLocal() as db:
             dup_count = (
@@ -221,19 +258,26 @@ async def _run_enrichment(
                         )
                         await db.commit()
                     return results
-                except Exception:
+                except (
+                    anthropic.APIError,
+                    anthropic.APIConnectionError,
+                    anthropic.APITimeoutError,
+                    ValueError,
+                    Exception,
+                ) as exc:
                     if attempt == 3:
                         async with AsyncSessionLocal() as db:
                             await EnrichmentBatchQueries(db).fail(batch_id)
                             await db.commit()
                         raise
                     logger.warning(
-                        "Batch %d attempt %d/%d failed for csv_import_id=%d, retrying…",
+                        "Batch %d attempt %d/%d failed (%s: %s) for csv_import_id=%d, retrying…",
                         batch_num,
                         attempt,
                         3,
+                        type(exc).__name__,
+                        exc,
                         csv_import_id,
-                        exc_info=True,
                     )
             await asyncio.sleep(2**attempt)  # 2s, 4s between retries (outside sem)
 
@@ -310,9 +354,9 @@ async def _run_enrichment(
 
                 raw_description = row[desc_col].strip() if desc_col else None
                 description = r.get("description") or raw_description or ""
-                is_recurring = bool(r.get("is_recurring", False))
-                is_refund = bool(r.get("is_refund", False))
-                is_international = bool(r.get("is_international", False))
+                is_recurring = r.get("is_recurring", False)
+                is_refund = r.get("is_refund", False)
+                is_international = r.get("is_international", False)
                 payment_channel = r.get("payment_channel")
                 confidence_score = r.get("confidence_score")
                 suspicious_score = r.get("suspicious_score")
@@ -345,7 +389,7 @@ async def _run_enrichment(
                     fingerprint=fp,
                     user_id=user_id,
                 )
-                stmt = stmt.on_conflict_do_update(
+                upsert_stmt = stmt.on_conflict_do_update(
                     index_elements=["user_id", "fingerprint"],
                     set_={
                         "description": stmt.excluded.description,
@@ -362,7 +406,7 @@ async def _run_enrichment(
                         "suspicious_reason": stmt.excluded.suspicious_reason,
                     },
                 ).returning(Transaction.id)
-                result = await db.execute(stmt)
+                result = await db.execute(upsert_stmt)
                 tx_id = result.scalar_one()
                 for tag_name in tag_names:
                     tag = await db.scalar(
@@ -477,18 +521,26 @@ async def _run_reenrichment_for_import(
                         )
                         await db.commit()
                     return results
-                except Exception:
+                except (
+                    anthropic.APIError,
+                    anthropic.APIConnectionError,
+                    anthropic.APITimeoutError,
+                    ValueError,
+                    Exception,
+                ) as exc:
                     if attempt == 3:
                         async with AsyncSessionLocal() as db:
                             await EnrichmentBatchQueries(db).fail(batch_id)
                             await db.commit()
                         raise
                     logger.warning(
-                        "Re-enrich batch %d attempt %d failed for csv_import_id=%d",
+                        "Re-enrich batch %d attempt %d/%d failed (%s: %s) for csv_import_id=%d, retrying…",
                         batch_num,
                         attempt,
+                        3,
+                        type(exc).__name__,
+                        exc,
                         csv_import_id,
-                        exc_info=True,
                     )
             await asyncio.sleep(2**attempt)
 
@@ -520,28 +572,9 @@ async def _run_reenrichment_for_import(
                 if tx is None:
                     continue
 
-                mname = r.get("merchant_name")
-                if mname:
-                    tx.merchant_id = await mq.find_or_create_for_enrichment(
-                        mname,
-                        r.get("merchant_location"),
-                        merchant_cache,
-                        r.get("merchant_website"),
-                    )
-                else:
-                    tx.merchant_id = None
-
-                cname, scname = r.get("category"), r.get("subcategory")
-                if cname and scname:
-                    cid = await cq.find_or_create_for_enrichment(cname, category_cache)
-                    tx.subcategory_id = (
-                        await cq.find_or_create_subcategory_for_enrichment(
-                            cid, scname, subcategory_cache, r.get("need_want")
-                        )
-                    )
-                else:
-                    tx.subcategory_id = None
-
+                await _apply_enrichment_to_tx(
+                    tx, r, mq, cq, merchant_cache, category_cache, subcategory_cache
+                )
                 cn = r.get("card_number")
                 if cn:
                     tx.cardholder_id = await chq.find_or_create_for_enrichment(
@@ -549,13 +582,6 @@ async def _run_reenrichment_for_import(
                     )
                 else:
                     tx.cardholder_id = None
-
-                if r.get("description"):
-                    tx.description = r["description"]
-                tx.is_recurring = bool(r.get("is_recurring", False))
-                tx.confidence_score = r.get("confidence_score")
-                tx.suspicious_score = r.get("suspicious_score")
-                tx.suspicious_reason = r.get("suspicious_reason")
 
             await db.commit()
             await csq.increment_enriched(csv_import_id, len(batch_results))
@@ -640,18 +666,26 @@ async def _run_reenrichment_for_sync(sync_id: int, user_id: int | None = None) -
                         )
                         await db.commit()
                     return results
-                except Exception:
+                except (
+                    anthropic.APIError,
+                    anthropic.APIConnectionError,
+                    anthropic.APITimeoutError,
+                    ValueError,
+                    Exception,
+                ) as exc:
                     if attempt == 3:
                         async with AsyncSessionLocal() as db:
                             await EnrichmentBatchQueries(db).fail(batch_id)
                             await db.commit()
                         raise
                     logger.warning(
-                        "Re-enrich sync batch %d attempt %d failed for sync_id=%d",
+                        "Re-enrich sync batch %d attempt %d/%d failed (%s: %s) for sync_id=%d, retrying…",
                         batch_num,
                         attempt,
+                        3,
+                        type(exc).__name__,
+                        exc,
                         sync_id,
-                        exc_info=True,
                     )
             await asyncio.sleep(2**attempt)
 
@@ -679,35 +713,9 @@ async def _run_reenrichment_for_sync(sync_id: int, user_id: int | None = None) -
                 if tx is None:
                     continue
 
-                mname = r.get("merchant_name")
-                if mname:
-                    tx.merchant_id = await mq.find_or_create_for_enrichment(
-                        mname,
-                        r.get("merchant_location"),
-                        merchant_cache,
-                        r.get("merchant_website"),
-                    )
-                else:
-                    tx.merchant_id = None
-
-                cname, scname = r.get("category"), r.get("subcategory")
-                if cname and scname:
-                    cid = await cq.find_or_create_for_enrichment(cname, category_cache)
-                    tx.subcategory_id = (
-                        await cq.find_or_create_subcategory_for_enrichment(
-                            cid, scname, subcategory_cache, r.get("need_want")
-                        )
-                    )
-                else:
-                    tx.subcategory_id = None
-
-                if r.get("description"):
-                    tx.description = r["description"]
-                tx.is_recurring = bool(r.get("is_recurring", False))
-                tx.confidence_score = r.get("confidence_score")
-                tx.suspicious_score = r.get("suspicious_score")
-                tx.suspicious_reason = r.get("suspicious_reason")
-
+                await _apply_enrichment_to_tx(
+                    tx, r, mq, cq, merchant_cache, category_cache, subcategory_cache
+                )
                 actual_date_str = r.get("actual_date")
                 if actual_date_str:
                     parsed_date = _parse_mmdd_date(actual_date_str, tx.date)
@@ -808,8 +816,6 @@ async def _run_simplefin_sync(
 
     # Redact credentials from the URL for logging (access URLs contain a token in the path)
     try:
-        from urllib.parse import urlparse
-
         _parsed = urlparse(accounts_url)
         _host = _parsed.hostname or _parsed.netloc
         _safe_url = f"{_parsed.scheme}://***@{_host}{_parsed.path}"
@@ -825,9 +831,8 @@ async def _run_simplefin_sync(
     def _fetch() -> dict:
         resp = _requests.get(accounts_url, params=params, timeout=30)
         logger.info(
-            "SimpleFIN HTTP response: status=%d headers=%s (sync_id=%d)",
+            "SimpleFIN HTTP response: status=%d (sync_id=%d)",
             resp.status_code,
-            dict(resp.headers),
             sync_id,
         )
         resp.raise_for_status()
@@ -1186,9 +1191,9 @@ async def _run_simplefin_sync(
                             description=description,
                             merchant_id=merchant_id,
                             subcategory_id=subcategory_id,
-                            is_recurring=bool(r.get("is_recurring", False)),
-                            is_refund=bool(r.get("is_refund", False)),
-                            is_international=bool(r.get("is_international", False)),
+                            is_recurring=r.get("is_recurring", False),
+                            is_refund=r.get("is_refund", False),
+                            is_international=r.get("is_international", False),
                             payment_channel=r.get("payment_channel"),
                             confidence_score=r.get("confidence_score"),
                             suspicious_score=r.get("suspicious_score"),
@@ -1296,9 +1301,9 @@ async def _run_simplefin_sync(
                     tx.get("description") or tx.get("id", "")
                 ) or tx.get("id", "")
                 description = r.get("description") or raw_description
-                is_recurring = bool(r.get("is_recurring", False))
-                is_refund = bool(r.get("is_refund", False))
-                is_international = bool(r.get("is_international", False))
+                is_recurring = r.get("is_recurring", False)
+                is_refund = r.get("is_refund", False)
+                is_international = r.get("is_international", False)
                 payment_channel = r.get("payment_channel")
                 confidence_score = r.get("confidence_score")
                 suspicious_score = r.get("suspicious_score")

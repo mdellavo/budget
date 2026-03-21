@@ -751,7 +751,7 @@ class TestCardHolderQueries:
     async def test_update_name_and_card_number(self, db_session, make_cardholder):
         ch = await make_cardholder("1234", name="Old Name")
         chq = CardHolderQueries(db_session)
-        await chq.update(ch, name="New Name", card_number="5678")
+        chq.update(ch, name="New Name", card_number="5678")
         await db_session.commit()
         await db_session.refresh(ch)
         assert ch.name == "New Name"
@@ -1145,7 +1145,7 @@ class TestBudgetQueries:
             category_id=cat.id, subcategory_id=None, amount_limit=Decimal("100.00")
         )
         await db_session.commit()
-        await bq.update(budget, Decimal("250.00"))
+        bq.update(budget, Decimal("250.00"))
         await db_session.commit()
         refreshed = await bq.get(budget.id)
         assert refreshed is not None

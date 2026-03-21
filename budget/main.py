@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import csv
 import io
 import logging
@@ -47,10 +48,8 @@ from .ai import (
 )
 from .auth import create_access_token, get_current_user, verify_password
 from .database import get_db
-from .jobs import (  # noqa: F401 — re-exported so tests can still import from budget.main
+from .jobs import (
     _clean_sfin_string,
-    parse_amount,
-    parse_date,
     run_enrichment_job,
     run_reenrichment_for_sync_job,
     run_reenrichment_job,
@@ -182,10 +181,6 @@ def _prev_month(month: str) -> str:
     return f"{year}-{(mon - 1):02d}"
 
 
-def _prev_year(year: str) -> str:
-    return str(int(year) - 1)
-
-
 def _month_date_range(month: str) -> tuple[str, str]:
     """'2026-02' → ('2026-02-01', '2026-02-28')"""
     year, m = map(int, month.split("-"))
@@ -212,8 +207,9 @@ def _format_month_label(month: str) -> str:
     return datetime.strptime(month, "%Y-%m").strftime("%B %Y")
 
 
-def _build_monthly_report(
-    month: str,
+def _build_period_report(
+    period_key: str,
+    period_value: str,
     stats: dict,
     prev_stats: dict,
     rows: list,
@@ -227,7 +223,7 @@ def _build_monthly_report(
     prev_net = prev_income + prev_expenses
     savings_rate = float(net / income * 100) if income > 0 else None
     return {
-        "month": month,
+        period_key: period_value,
         "summary": {
             "transaction_count": stats["transaction_count"],
             "income": str(income),
@@ -240,36 +236,18 @@ def _build_monthly_report(
         },
         "category_breakdown": _build_category_breakdown(rows, prev_rows),
     }
+
+
+def _build_monthly_report(
+    month: str, stats: dict, prev_stats: dict, rows: list, prev_rows: list
+) -> dict:
+    return _build_period_report("month", month, stats, prev_stats, rows, prev_rows)
 
 
 def _build_yearly_report(
-    year: str,
-    stats: dict,
-    prev_stats: dict,
-    rows: list,
-    prev_rows: list,
+    year: str, stats: dict, prev_stats: dict, rows: list, prev_rows: list
 ) -> dict:
-    income = stats["income"]
-    expenses = stats["expenses"]
-    net = income + expenses
-    prev_income = prev_stats["income"]
-    prev_expenses = prev_stats["expenses"]
-    prev_net = prev_income + prev_expenses
-    savings_rate = float(net / income * 100) if income > 0 else None
-    return {
-        "year": year,
-        "summary": {
-            "transaction_count": stats["transaction_count"],
-            "income": str(income),
-            "expenses": str(expenses),
-            "net": str(net),
-            "savings_rate": savings_rate,
-            "income_pct_change": _pct_change(income, prev_income),
-            "expenses_pct_change": _expenses_pct_change(expenses, prev_expenses),
-            "net_pct_change": _pct_change(net, prev_net),
-        },
-        "category_breakdown": _build_category_breakdown(rows, prev_rows),
-    }
+    return _build_period_report("year", year, stats, prev_stats, rows, prev_rows)
 
 
 def _compute_forecast(spent: Decimal, month: str) -> Decimal | None:
@@ -361,6 +339,7 @@ async def google_login(
             GOOGLE_CLIENT_ID,
         )
     except Exception:
+        logger.exception("Google token validation failed")
         raise HTTPException(status_code=401, detail="Invalid Google token")
 
     google_id = id_info["sub"]
@@ -561,6 +540,7 @@ async def get_recurring_summary(
             report_summarizer.summarize, "Recurring Charges", report
         )
     except Exception as e:
+        logger.exception("AI summarization failed")
         raise HTTPException(status_code=502, detail=f"AI summarization failed: {e}")
 
     await cache.set("recurring", period_key, result, in_tok, out_tok)
@@ -661,6 +641,7 @@ async def get_monthly_summary(
             report_summarizer.summarize, _format_month_label(month), report
         )
     except Exception as e:
+        logger.exception("AI summarization failed")
         raise HTTPException(status_code=502, detail=f"AI summarization failed: {e}")
 
     if is_complete:
@@ -687,9 +668,9 @@ async def get_yearly_report(
     aq = AnalyticsQueries(db, user_id=current_user.id)
     stats, prev_stats, rows, prev_rows = await asyncio.gather(
         aq.get_year_stats(year),
-        aq.get_year_stats(_prev_year(year)),
+        aq.get_year_stats(str(int(year) - 1)),
         aq.get_year_category_breakdown(year),
-        aq.get_year_category_breakdown(_prev_year(year)),
+        aq.get_year_category_breakdown(str(int(year) - 1)),
     )
     return _build_yearly_report(year, stats, prev_stats, rows, prev_rows)
 
@@ -713,9 +694,9 @@ async def get_yearly_summary(
 
     stats, prev_stats, rows, prev_rows = await asyncio.gather(
         aq.get_year_stats(year),
-        aq.get_year_stats(_prev_year(year)),
+        aq.get_year_stats(str(int(year) - 1)),
         aq.get_year_category_breakdown(year),
-        aq.get_year_category_breakdown(_prev_year(year)),
+        aq.get_year_category_breakdown(str(int(year) - 1)),
     )
     expense_merchants, income_sources = await asyncio.gather(
         aq.get_expenses_by_merchant(date_from, date_to),
@@ -760,6 +741,7 @@ async def get_yearly_summary(
             report_summarizer.summarize, year, report
         )
     except Exception as e:
+        logger.exception("AI summarization failed")
         raise HTTPException(status_code=502, detail=f"AI summarization failed: {e}")
 
     if is_complete:
@@ -847,6 +829,7 @@ async def get_overview_summary(
             report_summarizer.summarize, period_label, report
         )
     except Exception as e:
+        logger.exception("AI summarization failed")
         raise HTTPException(status_code=502, detail=f"AI summarization failed: {e}")
 
     if overview_is_complete:
@@ -940,8 +923,8 @@ async def get_overview(
 
 @app.get("/category-trends")
 async def get_category_trends(
-    date_from: str | None = None,
-    date_to: str | None = None,
+    date_from: str | None = Query(None),
+    date_to: str | None = Query(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -1023,6 +1006,7 @@ async def get_trends_summary(
             report,
         )
     except Exception as e:
+        logger.exception("AI summarization failed")
         raise HTTPException(status_code=502, detail=f"AI summarization failed: {e}")
 
     await cache.set("trends", period_key, result, in_tok, out_tok)
@@ -1126,7 +1110,7 @@ async def update_merchant(
     merchant = await mq.get_by_id(merchant_id)
     if merchant is None:
         raise HTTPException(status_code=404, detail="Merchant not found")
-    await mq.update(merchant, body.name, body.location, body.website)
+    mq.update(merchant, body.name, body.location, body.website)
     if body.not_suspicious is not None:
         merchant.not_suspicious = body.not_suspicious
     await db.commit()
@@ -1249,6 +1233,7 @@ async def get_categories_summary(
             report,
         )
     except Exception as e:
+        logger.exception("AI summarization failed")
         raise HTTPException(status_code=502, detail=f"AI summarization failed: {e}")
 
     await cache.set("categories", period_key, result, in_tok, out_tok)
@@ -1430,7 +1415,7 @@ async def get_import_progress(
     csv_import = await CsvImportQueries(db, user_id=current_user.id).get_by_id(
         import_id
     )
-    if csv_import is None:
+    if csv_import is None or csv_import.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Import not found")
     return {
         "csv_import_id": csv_import.id,
@@ -1450,7 +1435,7 @@ async def abort_import(
 ):
     q = CsvImportQueries(db, user_id=current_user.id)
     imp = await q.get_by_id(import_id)
-    if not imp:
+    if not imp or imp.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Import not found")
     if imp.status != "in-progress":
         raise HTTPException(
@@ -1469,7 +1454,7 @@ async def re_enrich_import(
 ):
     csq = CsvImportQueries(db, user_id=current_user.id)
     csv_import = await csq.get_by_id(import_id)
-    if csv_import is None:
+    if csv_import is None or csv_import.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Import not found")
     if csv_import.status == "in-progress":
         raise HTTPException(status_code=409, detail="Import is already being enriched")
@@ -1504,7 +1489,7 @@ async def import_csv(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if not file.filename.endswith(".csv"):
+    if not file.filename or not file.filename.endswith(".csv"):
         raise HTTPException(status_code=400, detail="File must be a CSV")
 
     contents = await file.read()
@@ -1532,10 +1517,11 @@ async def import_csv(
         account.account_type = account_type
 
     # Re-import check: find existing CsvImport by filename
+    filename: str = file.filename  # type: ignore[assignment]
     csq = CsvImportQueries(db, user_id=current_user.id)
-    existing = await csq.find_by_filename(file.filename)
+    existing = await csq.find_by_filename(filename)
     csv_import = await csq.upsert(
-        account.id, file.filename, len(rows), column_mapping, existing
+        account.id, filename, len(rows), column_mapping, existing
     )
 
     # Resolve column indices to header names
@@ -1745,39 +1731,7 @@ async def list_transactions(
         after_id=after,
     )
     return {
-        "items": [
-            {
-                "id": tx.id,
-                "date": tx.date.isoformat(),
-                "description": tx.description,
-                "amount": str(tx.amount),
-                "account_id": tx.account_id,
-                "account": tx.account.name,
-                "merchant_id": tx.merchant_id,
-                "merchant": tx.merchant.name if tx.merchant else None,
-                "merchant_website": tx.merchant.website if tx.merchant else None,
-                "category": tx.subcategory.category.name if tx.subcategory else None,
-                "subcategory": tx.subcategory.name if tx.subcategory else None,
-                "notes": tx.notes,
-                "is_recurring": tx.is_recurring,
-                "is_excluded": tx.is_excluded,
-                "is_refund": tx.is_refund,
-                "is_international": tx.is_international,
-                "payment_channel": tx.payment_channel,
-                "raw_description": tx.raw_description,
-                "cardholder_name": tx.cardholder.name if tx.cardholder else None,
-                "card_number": tx.cardholder.card_number if tx.cardholder else None,
-                "tags": [t.name for t in tx.tags],
-                "linked_transaction_id": tx.linked_transaction_id,
-                "confidence_score": tx.confidence_score,
-                "suspicious_score": tx.suspicious_score,
-                "suspicious_reason": tx.suspicious_reason,
-                "suspicious_override": tx.suspicious_override,
-                "is_pending": tx.is_pending,
-                "simplefin_raw_json": tx.simplefin_raw_json,
-            }
-            for tx in items
-        ],
+        "items": [_serialize_tx(tx) for tx in items],
         "has_more": has_more,
         "next_cursor": next_cursor,
         "total_count": total_count,
@@ -1890,6 +1844,15 @@ async def update_transaction(
     if tx is None:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
+    return _serialize_tx(tx)
+
+
+# ---------------------------------------------------------------------------
+# GET /transactions/duplicates
+# ---------------------------------------------------------------------------
+
+
+def _serialize_tx(tx: Transaction) -> dict:
     return {
         "id": tx.id,
         "date": tx.date.isoformat(),
@@ -1897,6 +1860,7 @@ async def update_transaction(
         "amount": str(tx.amount),
         "account_id": tx.account_id,
         "account": tx.account.name,
+        "merchant_id": tx.merchant_id,
         "merchant": tx.merchant.name if tx.merchant else None,
         "merchant_website": tx.merchant.website if tx.merchant else None,
         "category": tx.subcategory.category.name if tx.subcategory else None,
@@ -1916,41 +1880,8 @@ async def update_transaction(
         "suspicious_score": tx.suspicious_score,
         "suspicious_reason": tx.suspicious_reason,
         "suspicious_override": tx.suspicious_override,
+        "is_pending": tx.is_pending,
         "simplefin_raw_json": tx.simplefin_raw_json,
-    }
-
-
-# ---------------------------------------------------------------------------
-# GET /transactions/duplicates
-# ---------------------------------------------------------------------------
-
-
-def _serialize_tx(tx: Transaction) -> dict:
-    return {
-        "id": tx.id,
-        "date": tx.date.isoformat(),
-        "description": tx.description,
-        "amount": str(tx.amount),
-        "account_id": tx.account_id,
-        "account": tx.account.name,
-        "merchant": tx.merchant.name if tx.merchant else None,
-        "merchant_website": tx.merchant.website if tx.merchant else None,
-        "category": tx.subcategory.category.name if tx.subcategory else None,
-        "subcategory": tx.subcategory.name if tx.subcategory else None,
-        "notes": tx.notes,
-        "is_recurring": tx.is_recurring,
-        "is_excluded": tx.is_excluded,
-        "is_refund": tx.is_refund,
-        "is_international": tx.is_international,
-        "payment_channel": tx.payment_channel,
-        "raw_description": tx.raw_description,
-        "cardholder_name": tx.cardholder.name if tx.cardholder else None,
-        "card_number": tx.cardholder.card_number if tx.cardholder else None,
-        "tags": [t.name for t in tx.tags],
-        "linked_transaction_id": tx.linked_transaction_id,
-        "confidence_score": tx.confidence_score,
-        "suspicious_score": tx.suspicious_score,
-        "suspicious_reason": tx.suspicious_reason,
     }
 
 
@@ -2058,9 +1989,9 @@ async def re_enrich_transactions(
 
         if r.get("description"):
             tx.description = r["description"]
-        tx.is_recurring = bool(r.get("is_recurring", False))
-        tx.is_refund = bool(r.get("is_refund", False))
-        tx.is_international = bool(r.get("is_international", False))
+        tx.is_recurring = r.get("is_recurring", False)
+        tx.is_refund = r.get("is_refund", False)
+        tx.is_international = r.get("is_international", False)
         tx.payment_channel = r.get("payment_channel")
         tx.confidence_score = r.get("confidence_score")
         tx.suspicious_score = r.get("suspicious_score")
@@ -2093,36 +2024,7 @@ async def re_enrich_transactions(
 
     updated = await txq.get_by_ids([tx.id for tx in eligible])
 
-    return {
-        "items": [
-            {
-                "id": tx.id,
-                "date": tx.date.isoformat(),
-                "description": tx.description,
-                "amount": str(tx.amount),
-                "account_id": tx.account_id,
-                "account": tx.account.name,
-                "merchant": tx.merchant.name if tx.merchant else None,
-                "merchant_website": tx.merchant.website if tx.merchant else None,
-                "category": tx.subcategory.category.name if tx.subcategory else None,
-                "subcategory": tx.subcategory.name if tx.subcategory else None,
-                "notes": tx.notes,
-                "is_recurring": tx.is_recurring,
-                "is_excluded": tx.is_excluded,
-                "is_refund": tx.is_refund,
-                "is_international": tx.is_international,
-                "payment_channel": tx.payment_channel,
-                "raw_description": tx.raw_description,
-                "cardholder_name": tx.cardholder.name if tx.cardholder else None,
-                "card_number": tx.cardholder.card_number if tx.cardholder else None,
-                "tags": [t.name for t in tx.tags],
-                "confidence_score": tx.confidence_score,
-                "suspicious_score": tx.suspicious_score,
-                "suspicious_reason": tx.suspicious_reason,
-            }
-            for tx in updated
-        ]
-    }
+    return {"items": [_serialize_tx(tx) for tx in updated]}
 
 
 @app.get("/tags")
@@ -2312,9 +2214,12 @@ async def update_cardholder(
     ch = await chq.get_by_id(cardholder_id)
     if ch is None:
         raise HTTPException(status_code=404, detail="Card holder not found")
-    await chq.update(ch, body.name, body.card_number)
+    if ch.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Card holder not found")
+    chq.update(ch, body.name, body.card_number)
     await db.commit()
     row = await chq.get_with_stats(cardholder_id)
+    assert row is not None
     return {
         "id": row.id,
         "name": row.name,
@@ -2511,7 +2416,7 @@ async def update_budget(
     budget = await bq.get(budget_id)
     if budget is None:
         raise HTTPException(status_code=404, detail="Budget not found")
-    await bq.update(budget, body.amount_limit)
+    bq.update(budget, body.amount_limit)
     await db.commit()
     month = date.today().strftime("%Y-%m")
     rows = await bq.list_with_spending(month)
@@ -2640,6 +2545,7 @@ async def get_budget_summary(
             report,
         )
     except Exception as e:
+        logger.exception("AI summarization failed")
         raise HTTPException(status_code=502, detail=f"AI summarization failed: {e}")
 
     await cache.set("budget", month, result, in_tok, out_tok)
@@ -2721,8 +2627,6 @@ async def simplefin_connect(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    import base64
-
     try:
         claim_url = base64.b64decode(body.setup_token).decode("utf-8").strip()
     except Exception:

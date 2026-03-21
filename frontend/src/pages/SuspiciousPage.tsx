@@ -6,12 +6,12 @@ import { formatCurrency, amountColor } from "../lib/format";
 import type { TransactionItem } from "../types";
 
 const EMPTY_FILTERS = {
-  dateFrom: "",
-  dateTo: "",
+  date_from: "",
+  date_to: "",
   description: "",
   account: "",
-  amountMin: "",
-  amountMax: "",
+  amount_min: "",
+  amount_max: "",
   category: "",
 };
 
@@ -48,12 +48,12 @@ export default function SuspiciousPage() {
       sort_by: "date",
       sort_dir: "desc",
       ...(importId !== undefined && { import_id: importId }),
-      ...(activeFilters.dateFrom && { date_from: activeFilters.dateFrom }),
-      ...(activeFilters.dateTo && { date_to: activeFilters.dateTo }),
+      ...(activeFilters.date_from && { date_from: activeFilters.date_from }),
+      ...(activeFilters.date_to && { date_to: activeFilters.date_to }),
       ...(activeFilters.description && { description: activeFilters.description }),
       ...(activeFilters.account && { account: [activeFilters.account] }),
-      ...(activeFilters.amountMin && { amount_min: activeFilters.amountMin }),
-      ...(activeFilters.amountMax && { amount_max: activeFilters.amountMax }),
+      ...(activeFilters.amount_min && { amount_min: activeFilters.amount_min }),
+      ...(activeFilters.amount_max && { amount_max: activeFilters.amount_max }),
       ...(activeFilters.category && { category: activeFilters.category }),
     })
       .then((res) => {
@@ -77,12 +77,12 @@ export default function SuspiciousPage() {
         sort_dir: "desc",
         after: nextCursor,
         ...(importId !== undefined && { import_id: importId }),
-        ...(activeFilters.dateFrom && { date_from: activeFilters.dateFrom }),
-        ...(activeFilters.dateTo && { date_to: activeFilters.dateTo }),
+        ...(activeFilters.date_from && { date_from: activeFilters.date_from }),
+        ...(activeFilters.date_to && { date_to: activeFilters.date_to }),
         ...(activeFilters.description && { description: activeFilters.description }),
         ...(activeFilters.account && { account: [activeFilters.account] }),
-        ...(activeFilters.amountMin && { amount_min: activeFilters.amountMin }),
-        ...(activeFilters.amountMax && { amount_max: activeFilters.amountMax }),
+        ...(activeFilters.amount_min && { amount_min: activeFilters.amount_min }),
+        ...(activeFilters.amount_max && { amount_max: activeFilters.amount_max }),
         ...(activeFilters.category && { category: activeFilters.category }),
       });
       setPages((prev) => [...prev, res.items]);
@@ -169,8 +169,8 @@ export default function SuspiciousPage() {
           <label className="text-xs text-gray-500">From</label>
           <input
             type="date"
-            value={filterForm.dateFrom}
-            onChange={(e) => setFilterForm((f) => ({ ...f, dateFrom: e.target.value }))}
+            value={filterForm.date_from}
+            onChange={(e) => setFilterForm((f) => ({ ...f, date_from: e.target.value }))}
             className="border border-gray-300 rounded px-2 py-1 text-sm focus:ring-1 focus:ring-indigo-500"
           />
         </div>
@@ -178,8 +178,8 @@ export default function SuspiciousPage() {
           <label className="text-xs text-gray-500">To</label>
           <input
             type="date"
-            value={filterForm.dateTo}
-            onChange={(e) => setFilterForm((f) => ({ ...f, dateTo: e.target.value }))}
+            value={filterForm.date_to}
+            onChange={(e) => setFilterForm((f) => ({ ...f, date_to: e.target.value }))}
             className="border border-gray-300 rounded px-2 py-1 text-sm focus:ring-1 focus:ring-indigo-500"
           />
         </div>
@@ -207,8 +207,8 @@ export default function SuspiciousPage() {
           <label className="text-xs text-gray-500">Amount min</label>
           <input
             type="number"
-            value={filterForm.amountMin}
-            onChange={(e) => setFilterForm((f) => ({ ...f, amountMin: e.target.value }))}
+            value={filterForm.amount_min}
+            onChange={(e) => setFilterForm((f) => ({ ...f, amount_min: e.target.value }))}
             placeholder="−999"
             className="w-24 border border-gray-300 rounded px-2 py-1 text-sm focus:ring-1 focus:ring-indigo-500"
           />
@@ -217,8 +217,8 @@ export default function SuspiciousPage() {
           <label className="text-xs text-gray-500">Amount max</label>
           <input
             type="number"
-            value={filterForm.amountMax}
-            onChange={(e) => setFilterForm((f) => ({ ...f, amountMax: e.target.value }))}
+            value={filterForm.amount_max}
+            onChange={(e) => setFilterForm((f) => ({ ...f, amount_max: e.target.value }))}
             placeholder="999"
             className="w-24 border border-gray-300 rounded px-2 py-1 text-sm focus:ring-1 focus:ring-indigo-500"
           />

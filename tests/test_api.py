@@ -16,8 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import StaticPool
 
 from budget.database import Base
-from budget.jobs import _run_enrichment
-from budget.main import _classify_gap, parse_amount, parse_date
+from budget.jobs import _run_enrichment, parse_amount, parse_date
+from budget.main import _classify_gap
 from budget.models import (
     Account,
     CsvImport,

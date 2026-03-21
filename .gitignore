@@ -14,6 +14,8 @@ venv/
 env/
 ENV/
 
+.claude
+
 # Distribution / packaging
 *.whl
 *.tar.gz
@@ -45,3 +47,6 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
+
+# desloppify
+.desloppify/
