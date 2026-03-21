@@ -1360,6 +1360,14 @@ export default function TransactionsPage() {
                             ⚠
                           </span>
                         )}
+                      {row.alerts && row.alerts.length > 0 && (
+                        <span
+                          className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-amber-50 text-amber-700"
+                          title={`${row.alerts.length} alert${row.alerts.length !== 1 ? "s" : ""}`}
+                        >
+                          !
+                        </span>
+                      )}
                       {row.is_recurring && (
                         <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-indigo-50 text-indigo-600">
                           recurring

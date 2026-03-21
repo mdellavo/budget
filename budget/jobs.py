@@ -27,6 +27,7 @@ from .models import (
 from .query import (
     AccountQueries,
     AiSummaryCacheQueries,
+    AlertQueries,
     CardHolderQueries,
     CategoryQueries,
     CsvImportQueries,
@@ -303,6 +304,7 @@ async def _run_enrichment(
                 continue
 
             attempted = len(batch_results)
+            batch_tx_ids: list[int] = []
 
             for r in batch_results:
                 i = r["index"]
@@ -408,6 +410,7 @@ async def _run_enrichment(
                 ).returning(Transaction.id)
                 result = await db.execute(upsert_stmt)
                 tx_id = result.scalar_one()
+                batch_tx_ids.append(tx_id)
                 for tag_name in tag_names:
                     tag = await db.scalar(
                         select(Tag).where(Tag.user_id == user_id, Tag.name == tag_name)
@@ -426,6 +429,13 @@ async def _run_enrichment(
 
             await csq.increment_enriched(csv_import_id, attempted)
             await db.commit()
+
+            # Run anomaly alert detection for this batch
+            if batch_tx_ids and user_id is not None:
+                async with AsyncSessionLocal() as alert_db:
+                    aq = AlertQueries(alert_db, user_id=user_id)
+                    await aq.detect_for_transactions(batch_tx_ids)
+                    await alert_db.commit()
 
             # Check for abort between batches
             async with AsyncSessionLocal() as abort_check:
@@ -567,6 +577,7 @@ async def _run_reenrichment_for_import(
                 )
                 continue
 
+            reenrich_batch_tx_ids: list[int] = []
             for r in batch_results:
                 tx = await db.get(Transaction, tx_ids[r["index"]])
                 if tx is None:
@@ -582,10 +593,18 @@ async def _run_reenrichment_for_import(
                     )
                 else:
                     tx.cardholder_id = None
+                reenrich_batch_tx_ids.append(tx.id)
 
             await db.commit()
             await csq.increment_enriched(csv_import_id, len(batch_results))
             await db.commit()
+
+            # Run anomaly alert detection for this batch
+            if reenrich_batch_tx_ids and user_id is not None:
+                async with AsyncSessionLocal() as alert_db:
+                    aq = AlertQueries(alert_db, user_id=user_id)
+                    await aq.detect_for_transactions(reenrich_batch_tx_ids)
+                    await alert_db.commit()
 
             # Check for abort between batches
             async with AsyncSessionLocal() as abort_check:

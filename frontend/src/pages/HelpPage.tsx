@@ -91,8 +91,8 @@ export default function HelpPage() {
             </a>
           </li>
           <li>
-            <a href="#suspicious" className="hover:underline">
-              Suspicious Transactions
+            <a href="#alerts" className="hover:underline">
+              Alerts
             </a>
           </li>
           <li>
@@ -316,7 +316,7 @@ export default function HelpPage() {
               </li>
             </ul>
             <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">
-              Suspicious transaction indicator
+              Transaction alert indicators
             </h3>
             <ul className="list-disc list-inside space-y-1">
               <li>
@@ -324,13 +324,21 @@ export default function HelpPage() {
                 suspicion score at 50 or above. Hover over the badge to see the reason.
               </li>
               <li>
-                The transaction detail modal shows the score and a one-sentence reason under
-                &ldquo;Suspicious&rdquo;.
+                A small amber <strong>!</strong> badge appears when a transaction has one or more
+                active pattern-based alerts (unusual amount, new merchant, bill increase, or
+                possible duplicate).
               </li>
               <li>
-                Use the <em>Suspicious only</em> filter in the Advanced panel to list all flagged
-                transactions. Common triggers: large ATM withdrawals, international charges, P2P
-                transfers to unknown recipients, or unrecognized merchants.
+                The transaction detail modal shows the score and a one-sentence reason under
+                &ldquo;Suspicious&rdquo;, and lists any active alerts with dismiss buttons.
+              </li>
+              <li>
+                Use the <em>Suspicious only</em> filter in the Advanced panel to list all suspicious
+                transactions. See the{" "}
+                <a href="#alerts" className="underline">
+                  Alerts
+                </a>{" "}
+                section for the full unified alerts feed.
               </li>
             </ul>
             <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Bulk actions</h3>
@@ -930,45 +938,62 @@ export default function HelpPage() {
           </div>
         </section>
 
-        <section id="suspicious">
-          <h2 className="text-xl font-semibold text-gray-900 mb-3">Suspicious Transactions</h2>
+        <section id="alerts">
+          <h2 className="text-xl font-semibold text-gray-900 mb-3">Alerts</h2>
           <div className="prose prose-sm text-gray-600 space-y-2">
             <p>
-              The <strong>Suspicious Transactions</strong> page (Reports → Suspicious) lists all
-              transactions with a suspicion score of 50 or higher, sorted by date descending and
-              loaded 50 at a time.
+              The <strong>Alerts</strong> page (Reports → Alerts) is a unified feed of transactions
+              that need your attention. It combines two sources:
             </p>
             <ul className="list-disc list-inside space-y-1">
               <li>
-                Each row shows the suspicion score, date, account, description, amount, category,
-                and Claude&rsquo;s one-sentence reason for flagging the transaction.
-              </li>
-              <li>
-                Use the filter bar above the table to narrow results by date range, description
-                keyword, account, amount range (min/max), or category. Click <strong>Apply</strong>{" "}
-                to search and <strong>Clear</strong> to reset. Click <strong>Load more</strong> at
-                the bottom of the table to fetch additional pages.
-              </li>
-              <li>
-                Each row has two suppression actions: <strong>Not suspicious</strong> dismisses that
-                single transaction permanently (it will no longer appear in this list), and{" "}
-                <strong>Never flag [merchant]</strong> marks the merchant as safe so all of its
-                transactions are suppressed from this report. Both changes take effect immediately
-                without a page reload.
-              </li>
-              <li>
+                <strong>Suspicious</strong> — transactions with a Claude-assigned suspicion score of
+                50 or higher. Each row shows the score and a one-sentence reason for the flag.
                 Common triggers: large ATM withdrawals, international charges, P2P transfers to
                 unknown recipients, or unrecognized merchants.
               </li>
               <li>
-                The list updates automatically as new transactions are enriched — no manual refresh
-                needed.
+                <strong>Unusual Amount</strong> — a charge at a known merchant (5+ prior
+                transactions) that is more than 2× the median of previous charges there.
               </li>
               <li>
-                On the Import Detail page, the <strong>Suspicious</strong> stat card is a clickable
-                link when its count is non-zero. Clicking it opens this page pre-filtered to only
-                show suspicious transactions from that import. A notice bar at the top confirms the
-                filter and provides a <em>View all</em> link to return to the global view.
+                <strong>New Merchant</strong> — the first-ever transaction at a merchant you have
+                not seen before.
+              </li>
+              <li>
+                <strong>Bill Increase</strong> — a recurring merchant charged at least 10% more than
+                the immediately preceding charge (e.g. a subscription price increase).
+              </li>
+              <li>
+                <strong>Possible Duplicate</strong> — same account, same merchant, same amount, and
+                within 3 days of another transaction.
+              </li>
+            </ul>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Filtering</h3>
+            <ul className="list-disc list-inside space-y-1">
+              <li>
+                Use the type chips at the top (All · Suspicious · Unusual Amount · …) to narrow to a
+                single alert type.
+              </li>
+              <li>
+                Use the date filter bar to restrict by transaction date. Click{" "}
+                <strong>Apply</strong> to search and <strong>Clear</strong> to reset.
+              </li>
+            </ul>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Dismissing alerts</h3>
+            <ul className="list-disc list-inside space-y-1">
+              <li>
+                Every alert has a <strong>Dismiss</strong> button that removes it from the list
+                immediately. For suspicious transactions this sets the &ldquo;not suspicious&rdquo;
+                override; for pattern-based alerts it marks the alert as dismissed in the database.
+              </li>
+              <li>
+                Suspicious rows also show a <strong>Never flag [merchant]</strong> button, which
+                marks the merchant as safe and dismisses all its alerts at once.
+              </li>
+              <li>
+                The list updates automatically as new transactions are enriched — no manual refresh
+                needed.
               </li>
             </ul>
           </div>

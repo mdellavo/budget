@@ -325,6 +325,23 @@ class SimplefinSync(Base):
     )
 
 
+class TransactionAlert(Base):
+    __tablename__ = "transaction_alerts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    transaction_id: Mapped[int] = mapped_column(
+        ForeignKey("transactions.id", ondelete="CASCADE"), index=True
+    )
+    alert_type: Mapped[str] = mapped_column(String(50))
+    # values: 'unusual_amount' | 'new_merchant' | 'bill_increase' | 'possible_duplicate'
+    detail: Mapped[str] = mapped_column(String(500))
+    dismissed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+
+    transaction: Mapped["Transaction"] = relationship("Transaction")
+
+
 class AiSummaryCache(Base):
     __tablename__ = "ai_summary_cache"
 

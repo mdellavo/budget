@@ -24,6 +24,7 @@ from .models import (
     Subcategory,
     Tag,
     Transaction,
+    TransactionAlert,
     transaction_tags,
 )
 
@@ -2571,3 +2572,347 @@ class SimplefinQueries:
         if self.user_id is not None:
             stmt = stmt.where(SimplefinSync.user_id == self.user_id)
         return (await self.db.execute(stmt)).scalars().all()
+
+
+class AlertQueries:
+    def __init__(self, db: AsyncSession, user_id: int | None = None) -> None:
+        self.db = db
+        self.user_id = user_id
+
+    async def detect_for_transactions(self, transaction_ids: Sequence[int]) -> None:
+        """Recompute anomaly alerts for the given transaction IDs.
+
+        Deletes existing alerts for these transactions, then inserts fresh ones
+        based on four pattern-based rules:
+          - unusual_amount: charge > 2× median of the merchant's prior amounts
+          - new_merchant: first-ever transaction for this merchant
+          - bill_increase: recurring merchant charge ≥ 10% above prior charge
+          - possible_duplicate: same account+merchant+amount within 3 days
+        """
+        if not transaction_ids:
+            return
+
+        # Delete stale alerts for these transactions
+        await self.db.execute(
+            delete(TransactionAlert).where(
+                TransactionAlert.transaction_id.in_(transaction_ids)
+            )
+        )
+
+        # Load the transactions with their relationships
+        stmt = (
+            select(Transaction)
+            .where(Transaction.id.in_(transaction_ids))
+            .options(
+                selectinload(Transaction.account),
+                selectinload(Transaction.merchant),
+            )
+        )
+        if self.user_id is not None:
+            stmt = stmt.where(Transaction.user_id == self.user_id)
+        txns = (await self.db.execute(stmt)).scalars().all()
+
+        new_alerts: list[TransactionAlert] = []
+
+        for tx in txns:
+            if tx.merchant_id is None:
+                continue  # skip unidentified merchants for pattern alerts
+            uid = tx.user_id
+
+            # ── new_merchant ─────────────────────────────────────────────────
+            prior_count: int = (
+                await self.db.scalar(
+                    select(func.count(Transaction.id)).where(
+                        Transaction.user_id == uid,
+                        Transaction.merchant_id == tx.merchant_id,
+                        Transaction.id != tx.id,
+                    )
+                )
+                or 0
+            )
+            if prior_count == 0:
+                mname = tx.merchant.name if tx.merchant else "Unknown"
+                new_alerts.append(
+                    TransactionAlert(
+                        user_id=uid,
+                        transaction_id=tx.id,
+                        alert_type="new_merchant",
+                        detail=f"First transaction ever seen for {mname}.",
+                        created_at=datetime.utcnow(),
+                    )
+                )
+                # No further checks for brand-new merchants (no history to compare)
+                continue
+
+            # ── unusual_amount ───────────────────────────────────────────────
+            if prior_count >= 5:
+                prior_amounts_result = await self.db.execute(
+                    select(Transaction.amount).where(
+                        Transaction.user_id == uid,
+                        Transaction.merchant_id == tx.merchant_id,
+                        Transaction.id != tx.id,
+                        Transaction.amount < 0,
+                    )
+                )
+                prior_amounts = [abs(r[0]) for r in prior_amounts_result.all()]
+                if prior_amounts:
+                    from statistics import median as _med
+
+                    med = _med(prior_amounts)
+                    this_amt = abs(tx.amount)
+                    if med > 0 and this_amt > med * 2:
+                        mname = tx.merchant.name if tx.merchant else "Unknown"
+                        new_alerts.append(
+                            TransactionAlert(
+                                user_id=uid,
+                                transaction_id=tx.id,
+                                alert_type="unusual_amount",
+                                detail=(
+                                    f"Median charge at {mname} is "
+                                    f"${med:.2f}; this charge is ${this_amt:.2f}."
+                                ),
+                                created_at=datetime.utcnow(),
+                            )
+                        )
+
+            # ── bill_increase ────────────────────────────────────────────────
+            if tx.is_recurring and tx.amount < 0:
+                prev_result = await self.db.execute(
+                    select(Transaction.amount)
+                    .where(
+                        Transaction.user_id == uid,
+                        Transaction.merchant_id == tx.merchant_id,
+                        Transaction.amount < 0,
+                        Transaction.date < tx.date,
+                        Transaction.id != tx.id,
+                    )
+                    .order_by(Transaction.date.desc(), Transaction.id.desc())
+                    .limit(1)
+                )
+                prev_row = prev_result.scalar_one_or_none()
+                if prev_row is not None:
+                    prev_amt = abs(prev_row)
+                    this_amt = abs(tx.amount)
+                    if prev_amt > 0 and this_amt >= prev_amt * Decimal("1.1"):
+                        mname = tx.merchant.name if tx.merchant else "Unknown"
+                        pct = int(((this_amt / prev_amt) - 1) * 100)
+                        new_alerts.append(
+                            TransactionAlert(
+                                user_id=uid,
+                                transaction_id=tx.id,
+                                alert_type="bill_increase",
+                                detail=(
+                                    f"{mname} charge increased by {pct}%: "
+                                    f"${prev_amt:.2f} → ${this_amt:.2f}."
+                                ),
+                                created_at=datetime.utcnow(),
+                            )
+                        )
+
+            # ── possible_duplicate ───────────────────────────────────────────
+            window = timedelta(days=3)
+            dup_result = await self.db.scalar(
+                select(func.count(Transaction.id)).where(
+                    Transaction.user_id == uid,
+                    Transaction.account_id == tx.account_id,
+                    Transaction.merchant_id == tx.merchant_id,
+                    Transaction.amount == tx.amount,
+                    Transaction.date >= tx.date - window,
+                    Transaction.date <= tx.date + window,
+                    Transaction.id != tx.id,
+                )
+            )
+            if (dup_result or 0) > 0:
+                mname = tx.merchant.name if tx.merchant else "Unknown"
+                new_alerts.append(
+                    TransactionAlert(
+                        user_id=uid,
+                        transaction_id=tx.id,
+                        alert_type="possible_duplicate",
+                        detail=(
+                            f"Another {mname} charge of "
+                            f"${abs(tx.amount):.2f} exists within 3 days."
+                        ),
+                        created_at=datetime.utcnow(),
+                    )
+                )
+
+        for alert in new_alerts:
+            self.db.add(alert)
+
+    async def dismiss(self, alert_id: int) -> TransactionAlert | None:
+        alert = await self.db.scalar(
+            select(TransactionAlert).where(TransactionAlert.id == alert_id)
+        )
+        if alert is None:
+            return None
+        if self.user_id is not None and alert.user_id != self.user_id:
+            return None
+        alert.dismissed = True
+        return alert
+
+    async def list_for_transaction(
+        self, transaction_id: int
+    ) -> Sequence[TransactionAlert]:
+        stmt = select(TransactionAlert).where(
+            TransactionAlert.transaction_id == transaction_id,
+            TransactionAlert.dismissed == False,  # noqa: E712
+        )
+        if self.user_id is not None:
+            stmt = stmt.where(TransactionAlert.user_id == self.user_id)
+        return (await self.db.execute(stmt)).scalars().all()
+
+    async def list_unified(
+        self,
+        alert_type: str | None,
+        date_from: date | None,
+        date_to: date | None,
+        limit: int,
+        after_id: str | None,
+    ) -> tuple[list[dict], bool, str | None]:
+        """Return a unified feed of suspicious transactions and anomaly alerts.
+
+        Items are sorted by transaction date descending, then by transaction id
+        descending.  Cursor is a string in the form 'date:tx_id' so both sources
+        can be paged consistently.
+        """
+        uid_filter = self.user_id
+
+        # ── parse cursor ─────────────────────────────────────────────────────
+        cursor_date: date | None = None
+        cursor_tx_id: int | None = None
+        if after_id:
+            try:
+                parts = after_id.split(":")
+                cursor_date = date.fromisoformat(parts[0])
+                cursor_tx_id = int(parts[1])
+            except (ValueError, IndexError):
+                pass
+
+        def _date_cursor_cond(date_col, id_col):
+            if cursor_date is None or cursor_tx_id is None:
+                return None
+            return or_(
+                date_col < cursor_date,
+                and_(date_col == cursor_date, id_col < cursor_tx_id),
+            )
+
+        items: list[dict] = []
+
+        # ── anomaly alerts ───────────────────────────────────────────────────
+        if alert_type is None or alert_type != "suspicious":
+            a_stmt = (
+                select(TransactionAlert)
+                .join(Transaction, TransactionAlert.transaction_id == Transaction.id)
+                .where(TransactionAlert.dismissed == False)  # noqa: E712
+                .options(
+                    selectinload(TransactionAlert.transaction).options(
+                        selectinload(Transaction.account),
+                        selectinload(Transaction.merchant),
+                        selectinload(Transaction.subcategory).selectinload(
+                            Subcategory.category
+                        ),
+                        selectinload(Transaction.cardholder),
+                        selectinload(Transaction.tags),
+                    )
+                )
+            )
+            if uid_filter is not None:
+                a_stmt = a_stmt.where(TransactionAlert.user_id == uid_filter)
+            if alert_type:
+                a_stmt = a_stmt.where(TransactionAlert.alert_type == alert_type)
+            if date_from:
+                a_stmt = a_stmt.where(Transaction.date >= date_from)
+            if date_to:
+                a_stmt = a_stmt.where(Transaction.date <= date_to)
+            cond = _date_cursor_cond(Transaction.date, Transaction.id)
+            if cond is not None:
+                a_stmt = a_stmt.where(cond)
+            a_stmt = a_stmt.order_by(
+                Transaction.date.desc(), Transaction.id.desc()
+            ).limit(limit + 1)
+            for alert in (await self.db.execute(a_stmt)).scalars().all():
+                tx = alert.transaction
+                items.append(
+                    {
+                        "id": f"a-{alert.id}",
+                        "alert_type": alert.alert_type,
+                        "detail": alert.detail,
+                        "dismissed": alert.dismissed,
+                        "transaction": tx,
+                        "_sort_date": tx.date,
+                        "_sort_tx_id": tx.id,
+                    }
+                )
+
+        # ── suspicious transactions ──────────────────────────────────────────
+        if alert_type is None or alert_type == "suspicious":
+            s_stmt = select(Transaction).where(
+                Transaction.suspicious_score.isnot(None),
+                Transaction.suspicious_score >= 50,
+                Transaction.suspicious_override == False,  # noqa: E712
+                or_(
+                    Transaction.merchant_id.is_(None),
+                    ~Transaction.merchant.has(
+                        Merchant.not_suspicious == True  # noqa: E712
+                    ),
+                ),
+            )
+            if uid_filter is not None:
+                s_stmt = s_stmt.where(Transaction.user_id == uid_filter)
+            if date_from:
+                s_stmt = s_stmt.where(Transaction.date >= date_from)
+            if date_to:
+                s_stmt = s_stmt.where(Transaction.date <= date_to)
+            cond = _date_cursor_cond(Transaction.date, Transaction.id)
+            if cond is not None:
+                s_stmt = s_stmt.where(cond)
+            s_stmt = (
+                s_stmt.options(
+                    selectinload(Transaction.account),
+                    selectinload(Transaction.merchant),
+                    selectinload(Transaction.subcategory).selectinload(
+                        Subcategory.category
+                    ),
+                    selectinload(Transaction.cardholder),
+                    selectinload(Transaction.tags),
+                )
+                .order_by(Transaction.date.desc(), Transaction.id.desc())
+                .limit(limit + 1)
+            )
+            for tx in (await self.db.execute(s_stmt)).scalars().all():
+                items.append(
+                    {
+                        "id": f"s-{tx.id}",
+                        "alert_type": "suspicious",
+                        "detail": tx.suspicious_reason or "Flagged as suspicious.",
+                        "dismissed": False,
+                        "transaction": tx,
+                        "_sort_date": tx.date,
+                        "_sort_tx_id": tx.id,
+                    }
+                )
+
+        # ── merge & sort ─────────────────────────────────────────────────────
+        # Deduplicate by transaction id (a tx can appear as both suspicious and
+        # anomaly; suspicious takes precedence for display)
+        seen_tx: dict[int, dict] = {}
+        for item in items:
+            tid = item["_sort_tx_id"]
+            if tid not in seen_tx or item["alert_type"] == "suspicious":
+                seen_tx[tid] = item
+        merged = sorted(
+            seen_tx.values(),
+            key=lambda x: (x["_sort_date"], x["_sort_tx_id"]),
+            reverse=True,
+        )
+
+        has_more = len(merged) > limit
+        page = merged[:limit]
+
+        next_cursor: str | None = None
+        if has_more and page:
+            last = page[-1]
+            next_cursor = f"{last['_sort_date'].isoformat()}:{last['_sort_tx_id']}"
+
+        return page, has_more, next_cursor

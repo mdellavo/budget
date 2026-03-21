@@ -26,7 +26,7 @@ import DebugPage from "./pages/DebugPage";
 import MixedCategoriesPage from "./pages/MixedCategoriesPage";
 import SimplefinPage from "./pages/SimplefinPage";
 import LowConfidencePage from "./pages/LowConfidencePage";
-import SuspiciousPage from "./pages/SuspiciousPage";
+import AlertsPage from "./pages/AlertsPage";
 
 export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -94,7 +94,8 @@ export default function App() {
                       <Route path="/merchants/mixed-categories" element={<MixedCategoriesPage />} />
                       <Route path="/simplefin" element={<SimplefinPage />} />
                       <Route path="/low-confidence" element={<LowConfidencePage />} />
-                      <Route path="/suspicious" element={<SuspiciousPage />} />
+                      <Route path="/alerts" element={<AlertsPage />} />
+                      <Route path="/suspicious" element={<Navigate to="/alerts" replace />} />
                       <Route path="/debug" element={<DebugPage />} />
                       <Route path="/help" element={<HelpPage />} />
                     </Routes>

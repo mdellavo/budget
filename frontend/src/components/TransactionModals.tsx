@@ -5,9 +5,10 @@ import {
   reEnrichTransactions,
   updateTransaction,
   fetchTags,
+  dismissAlert,
 } from "../api/client";
 import type { TransactionUpdateBody } from "../api/client";
-import type { CategoryItem, TransactionItem } from "../types";
+import type { CategoryItem, TransactionAlertItem, TransactionItem } from "../types";
 import ComboBox from "./ComboBox";
 
 // ---------------------------------------------------------------------------
@@ -23,6 +24,58 @@ function formatAmount(amount: string): { text: string; positive: boolean } {
     }).format(n),
     positive: n >= 0,
   };
+}
+
+const ALERT_LABELS: Record<string, string> = {
+  unusual_amount: "Unusual Amount",
+  new_merchant: "New Merchant",
+  bill_increase: "Bill Increase",
+  possible_duplicate: "Possible Duplicate",
+};
+
+const ALERT_COLORS: Record<string, string> = {
+  unusual_amount: "bg-orange-50 text-orange-700",
+  new_merchant: "bg-blue-50 text-blue-700",
+  bill_increase: "bg-yellow-50 text-yellow-700",
+  possible_duplicate: "bg-purple-50 text-purple-700",
+};
+
+function AlertsSection({ tx }: { tx: TransactionItem }) {
+  const initial = (tx.alerts ?? []).filter((a) => a.alert_type !== "suspicious");
+  const [alerts, setAlerts] = useState<TransactionAlertItem[]>(initial);
+
+  if (alerts.length === 0) return null;
+
+  async function handleDismiss(alert: TransactionAlertItem) {
+    setAlerts((prev) => prev.filter((a) => a.id !== alert.id));
+    await dismissAlert(alert.id);
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Alerts</p>
+      {alerts.map((alert) => (
+        <div
+          key={alert.id}
+          className="flex items-start gap-2 px-3 py-2 rounded border border-gray-200 bg-gray-50"
+        >
+          <span
+            className={`mt-0.5 shrink-0 px-1.5 py-0.5 rounded text-xs font-medium ${ALERT_COLORS[alert.alert_type] ?? "bg-gray-100 text-gray-700"}`}
+          >
+            {ALERT_LABELS[alert.alert_type] ?? alert.alert_type}
+          </span>
+          <span className="text-xs text-gray-600 flex-1">{alert.detail}</span>
+          <button
+            type="button"
+            onClick={() => handleDismiss(alert)}
+            className="shrink-0 text-xs text-gray-400 hover:text-gray-600 underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -440,6 +493,9 @@ export function EditTransactionModal({ tx, onClose, onSaved }: EditTransactionMo
               </button>
             </div>
           )}
+
+          {/* Alerts section */}
+          <AlertsSection tx={tx} />
 
           {error && (
             <div className="px-3 py-2 bg-red-50 border border-red-200 text-red-700 rounded text-sm">

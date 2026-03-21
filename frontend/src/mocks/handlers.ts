@@ -98,4 +98,8 @@ export const handlers = [
       total_count: 0,
     })
   ),
+  http.get("/api/alerts", () =>
+    HttpResponse.json({ items: [], has_more: false, next_cursor: null })
+  ),
+  http.post("/api/alerts/:alertId/dismiss", () => HttpResponse.json({ ok: true })),
 ];

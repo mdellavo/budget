@@ -57,6 +57,7 @@ export interface TransactionItem {
   suspicious_override?: boolean;
   is_pending: boolean;
   simplefin_raw_json: string | null;
+  alerts?: TransactionAlertItem[];
 }
 
 export interface TransactionsResponse {
@@ -462,6 +463,33 @@ export interface SimplefinAccount {
 
 export interface SimplefinAccountsResponse {
   accounts: SimplefinAccount[];
+}
+
+export type AlertType =
+  | "suspicious"
+  | "unusual_amount"
+  | "new_merchant"
+  | "bill_increase"
+  | "possible_duplicate";
+
+export interface TransactionAlertItem {
+  id: number;
+  alert_type: AlertType;
+  detail: string;
+}
+
+export interface AlertItem {
+  id: string; // "s-{tx_id}" or "a-{alert_id}"
+  alert_type: AlertType;
+  detail: string;
+  dismissed: boolean;
+  transaction: TransactionItem;
+}
+
+export interface AlertsResponse {
+  items: AlertItem[];
+  has_more: boolean;
+  next_cursor: string | null;
 }
 
 export interface OverviewData {

@@ -67,6 +67,7 @@ from .models import (
 from .query import (
     AccountQueries,
     AiSummaryCacheQueries,
+    AlertQueries,
     AnalyticsQueries,
     BudgetQueries,
     CardHolderQueries,
@@ -1872,7 +1873,18 @@ async def update_transaction(
 # ---------------------------------------------------------------------------
 
 
-def _serialize_tx(tx: Transaction) -> dict:
+def _serialize_alert(alert_item: dict) -> dict:
+    tx = alert_item["transaction"]
+    return {
+        "id": alert_item["id"],
+        "alert_type": alert_item["alert_type"],
+        "detail": alert_item["detail"],
+        "dismissed": alert_item["dismissed"],
+        "transaction": _serialize_tx(tx),
+    }
+
+
+def _serialize_tx(tx: Transaction, alerts: list | None = None) -> dict:
     return {
         "id": tx.id,
         "date": tx.date.isoformat(),
@@ -1902,6 +1914,10 @@ def _serialize_tx(tx: Transaction) -> dict:
         "suspicious_override": tx.suspicious_override,
         "is_pending": tx.is_pending,
         "simplefin_raw_json": tx.simplefin_raw_json,
+        "alerts": [
+            {"id": a.id, "alert_type": a.alert_type, "detail": a.detail}
+            for a in (alerts or [])
+        ],
     }
 
 
@@ -1929,6 +1945,86 @@ async def rematch_transfers(
     pairs_linked = await txq.match_transfers()
     await db.commit()
     return {"pairs_linked": pairs_linked}
+
+
+# ---------------------------------------------------------------------------
+# GET /alerts  POST /alerts/{id}/dismiss  POST /transactions/{id}/detect-alerts
+# ---------------------------------------------------------------------------
+
+
+@app.get("/alerts")
+async def list_alerts(
+    alert_type: str | None = Query(None),
+    date_from: str | None = Query(None),
+    date_to: str | None = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    after_id: str | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from datetime import date as _date
+
+    df: _date | None = None
+    dt: _date | None = None
+    if date_from:
+        try:
+            df = _date.fromisoformat(date_from)
+        except ValueError:
+            pass
+    if date_to:
+        try:
+            dt = _date.fromisoformat(date_to)
+        except ValueError:
+            pass
+
+    aq = AlertQueries(db, user_id=current_user.id)
+    items, has_more, next_cursor = await aq.list_unified(
+        alert_type=alert_type,
+        date_from=df,
+        date_to=dt,
+        limit=limit,
+        after_id=after_id,
+    )
+    return {
+        "items": [_serialize_alert(item) for item in items],
+        "has_more": has_more,
+        "next_cursor": next_cursor,
+    }
+
+
+@app.post("/alerts/{alert_id}/dismiss")
+async def dismiss_alert(
+    alert_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    aq = AlertQueries(db, user_id=current_user.id)
+    alert = await aq.dismiss(alert_id)
+    if alert is None:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    await db.commit()
+    return {"ok": True}
+
+
+@app.post("/transactions/{transaction_id}/detect-alerts")
+async def detect_transaction_alerts(
+    transaction_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    txq = TransactionQueries(db, user_id=current_user.id)
+    tx = await txq.get_by_id(transaction_id)
+    if tx is None:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    aq = AlertQueries(db, user_id=current_user.id)
+    await aq.detect_for_transactions([transaction_id])
+    await db.commit()
+    alerts = await aq.list_for_transaction(transaction_id)
+    return {
+        "alerts": [
+            {"id": a.id, "alert_type": a.alert_type, "detail": a.detail} for a in alerts
+        ]
+    }
 
 
 class ReEnrichRequest(BaseModel):
@@ -2042,9 +2138,21 @@ async def re_enrich_transactions(
     await AiSummaryCacheQueries(db, user_id=current_user.id).invalidate_all()
     await db.commit()
 
-    updated = await txq.get_by_ids([tx.id for tx in eligible])
+    updated_ids = [tx.id for tx in eligible]
 
-    return {"items": [_serialize_tx(tx) for tx in updated]}
+    # Re-run alert detection for re-enriched transactions
+    aq = AlertQueries(db, user_id=current_user.id)
+    await aq.detect_for_transactions(updated_ids)
+    await db.commit()
+
+    updated = await txq.get_by_ids(updated_ids)
+    aq2 = AlertQueries(db, user_id=current_user.id)
+    serialized = []
+    for tx in updated:
+        tx_alerts = await aq2.list_for_transaction(tx.id)
+        serialized.append(_serialize_tx(tx, list(tx_alerts)))
+
+    return {"items": serialized}
 
 
 @app.get("/tags")

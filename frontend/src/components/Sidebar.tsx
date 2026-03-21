@@ -25,7 +25,7 @@ const NAV_GROUPS = [
       { to: "/tags", label: "Tags", icon: "🔖" },
       { to: "/transfers", label: "Transfers", icon: "↔" },
       { to: "/low-confidence", label: "Low Confidence", icon: "?" },
-      { to: "/suspicious", label: "Suspicious", icon: "⚠" },
+      { to: "/alerts", label: "Alerts", icon: "⚠" },
     ],
   },
   {

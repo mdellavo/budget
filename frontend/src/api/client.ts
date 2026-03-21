@@ -2,6 +2,7 @@ import type {
   Account,
   AccountsResponse,
   AiSummaryDebugResponse,
+  AlertsResponse,
   BudgetItem,
   BudgetsResponse,
   CardHolderItem,
@@ -947,6 +948,45 @@ export async function setSimplefinAccountSyncEnabled(
       method: "PATCH",
       headers: { ...authHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify({ simplefin_sync_enabled: enabled }),
+    })
+  );
+}
+
+export async function listAlerts(params?: {
+  alert_type?: string;
+  date_from?: string;
+  date_to?: string;
+  limit?: number;
+  after_id?: string;
+}): Promise<AlertsResponse> {
+  const p = new URLSearchParams();
+  if (params?.alert_type) p.set("alert_type", params.alert_type);
+  if (params?.date_from) p.set("date_from", params.date_from);
+  if (params?.date_to) p.set("date_to", params.date_to);
+  if (params?.limit) p.set("limit", String(params.limit));
+  if (params?.after_id) p.set("after_id", params.after_id);
+  const qs = p.toString() ? `?${p.toString()}` : "";
+  return handleResponse<AlertsResponse>(
+    await fetch(`${BASE}/alerts${qs}`, { headers: authHeaders() })
+  );
+}
+
+export async function dismissAlert(alertId: number): Promise<void> {
+  await handleResponse(
+    await fetch(`${BASE}/alerts/${alertId}/dismiss`, {
+      method: "POST",
+      headers: authHeaders(),
+    })
+  );
+}
+
+export async function detectTransactionAlerts(
+  transactionId: number
+): Promise<{ alerts: { id: number; alert_type: string; detail: string }[] }> {
+  return handleResponse(
+    await fetch(`${BASE}/transactions/${transactionId}/detect-alerts`, {
+      method: "POST",
+      headers: authHeaders(),
     })
   );
 }
