@@ -126,7 +126,7 @@ export default function HelpPage() {
             <ul className="list-disc list-inside space-y-1">
               <li>
                 <strong>All time / Month to date / Year to date</strong> — one-click presets that
-                instantly scope all stats, charts, and tables to the chosen window. Year to date is
+                instantly scope all stats, charts, and tables to the chosen window. Month to date is
                 selected by default on first visit.
               </li>
               <li>
@@ -135,7 +135,7 @@ export default function HelpPage() {
               </li>
               <li>
                 The selected filter is stored in the URL, so the browser back button restores it
-                after navigating away. Clearing the URL params resets to Year to date.
+                after navigating away. Clearing the URL params resets to Month to date.
               </li>
             </ul>
             <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Stat cards</h3>
@@ -183,6 +183,16 @@ export default function HelpPage() {
                 list each category with its total for the selected period.
               </li>
               <li>Click any category name to jump to its transactions.</li>
+            </ul>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">AI Summary</h3>
+            <ul className="list-disc list-inside space-y-1">
+              <li>
+                Claude generates a narrative, key insights, and recommendations for the selected
+                time window. The result is cached; click <strong>Regenerate</strong> to get a fresh
+                analysis. The summary may include <strong>clickable links</strong> to filtered
+                transaction views for referenced categories, merchants, or uncategorized
+                transactions.
+              </li>
             </ul>
           </div>
         </section>
@@ -240,7 +250,9 @@ export default function HelpPage() {
               <li>
                 Claude generates a narrative, key insights, and recommendations based on the current
                 month's budget performance. The result is cached; click <strong>Regenerate</strong>{" "}
-                to get a fresh analysis.
+                to get a fresh analysis. The summary may include <strong>clickable links</strong> to
+                filtered transaction views for referenced categories, merchants, or uncategorized
+                transactions.
               </li>
             </ul>
           </div>
@@ -376,7 +388,9 @@ export default function HelpPage() {
               <li>
                 Claude generates a narrative, key insights, and recommendations for the selected
                 date range. The result is cached; click <strong>Regenerate</strong> to get a fresh
-                analysis.
+                analysis. The summary may include <strong>clickable links</strong> to filtered
+                transaction views for referenced categories, merchants, or uncategorized
+                transactions.
               </li>
             </ul>
           </div>
@@ -412,7 +426,9 @@ export default function HelpPage() {
               <li>
                 Claude generates a narrative, key insights, and recommendations for the selected
                 month. The result is cached per month; click <strong>Regenerate</strong> to get a
-                fresh analysis.
+                fresh analysis. The summary may include <strong>clickable links</strong> to filtered
+                transaction views for referenced categories, merchants, or uncategorized
+                transactions.
               </li>
             </ul>
           </div>
@@ -447,7 +463,9 @@ export default function HelpPage() {
               <li>
                 Claude generates a narrative, key insights, and recommendations for the selected
                 year. The result is cached per year; click <strong>Regenerate</strong> to get a
-                fresh analysis.
+                fresh analysis. The summary may include <strong>clickable links</strong> to filtered
+                transaction views for referenced categories, merchants, or uncategorized
+                transactions.
               </li>
             </ul>
           </div>
@@ -498,7 +516,8 @@ export default function HelpPage() {
               <li>
                 Claude generates a narrative, key insights, and recommendations for the selected
                 date range. The result is cached; click <strong>Regenerate</strong> to get a fresh
-                analysis.
+                analysis. The summary may include <strong>clickable links</strong> to filtered
+                transaction views for referenced categories or merchants.
               </li>
             </ul>
           </div>
@@ -527,7 +546,8 @@ export default function HelpPage() {
               <li>
                 Claude generates a narrative, key insights, and recommendations for the selected
                 date range. The result is cached; click <strong>Regenerate</strong> to get a fresh
-                analysis.
+                analysis. The summary may include <strong>clickable links</strong> to filtered
+                transaction views for referenced categories or merchants.
               </li>
             </ul>
           </div>

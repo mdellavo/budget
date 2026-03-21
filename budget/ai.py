@@ -563,10 +563,18 @@ SUMMARIZE_INPUT_SCHEMA = {
 class ReportSummarizer:
     model = "claude-haiku-4-5-20251001"
 
-    def summarize(self, period_label: str, report_data: dict) -> tuple[dict, int, int]:
+    def summarize(
+        self,
+        period_label: str,
+        report_data: dict,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ) -> tuple[dict, int, int]:
         """
         period_label: human-readable string e.g. "February 2026" or "2025"
         report_data:  the full monthly/yearly report dict (summary + category_breakdown)
+        date_from/date_to: YYYY-MM-DD strings; when provided, Claude is instructed to
+            embed markdown links so the frontend can render them as clickable navigation.
         Returns: ({ narrative, insights, recommendations }, input_tokens, output_tokens)
         """
         client = anthropic.Anthropic()
@@ -574,6 +582,18 @@ class ReportSummarizer:
             f"Period: {period_label}\n\n"
             f"Financial data:\n{json.dumps(report_data, indent=2)}"
         )
+        if date_from and date_to:
+            user_content += (
+                f"\n\nWhen mentioning specific categories, merchants, or uncategorized "
+                f"transactions in your summary, use markdown links so the user can drill in. "
+                f"Link patterns for this period ({date_from} to {date_to}):\n"
+                f"- Category: [Name](/transactions?category=Name&date_from={date_from}&date_to={date_to})\n"
+                f"- Merchant: [Name](/transactions?merchant=Name&date_from={date_from}&date_to={date_to})\n"
+                f"- Uncategorized: [uncategorized transactions](/transactions?uncategorized=true"
+                f"&date_from={date_from}&date_to={date_to})\n"
+                f"Replace 'Name' with the actual category or merchant name from the data. "
+                f"Only link specific named entities. Keep link text natural."
+            )
         response = client.messages.create(  # type: ignore[call-overload]
             model=self.model,
             max_tokens=1024,

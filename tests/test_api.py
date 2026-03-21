@@ -1296,7 +1296,7 @@ class TestAnalytics:
         data = r.json()
         assert data["transaction_count"] == 2
         assert float(data["income"]) == pytest.approx(2000.0)
-        assert float(data["expenses"]) == pytest.approx(-500.0)
+        assert float(data["expenses"]) == pytest.approx(500.0)
         assert "sankey" in data
         assert "expense_breakdown" in data
 
@@ -2584,7 +2584,7 @@ class TestMonthlySummaryPeriodMeta:
         r = await client.get(f"/monthly/{current_month}/summary")
         assert r.status_code == 200
 
-        _label, report = mock_summarize.call_args.args
+        _label, report, *_ = mock_summarize.call_args.args
         assert report["period_meta"]["is_complete"] is False
         assert (
             report["period_meta"]["days_elapsed"]
@@ -2605,7 +2605,7 @@ class TestMonthlySummaryPeriodMeta:
         r = await client.get("/monthly/2024-01/summary")
         assert r.status_code == 200
 
-        _label, report = mock_summarize.call_args.args
+        _label, report, *_ = mock_summarize.call_args.args
         assert report["period_meta"]["is_complete"] is True
         assert report["period_meta"]["days_in_month"] == 31
 
@@ -2664,7 +2664,7 @@ class TestYearlySummaryPeriodMeta:
         r = await client.get(f"/yearly/{current_year}/summary")
         assert r.status_code == 200
 
-        _label, report = mock_summarize.call_args.args
+        _label, report, *_ = mock_summarize.call_args.args
         assert report["period_meta"]["is_complete"] is False
         assert (
             report["period_meta"]["days_elapsed"]
@@ -2685,7 +2685,7 @@ class TestYearlySummaryPeriodMeta:
         r = await client.get("/yearly/2024/summary")
         assert r.status_code == 200
 
-        _label, report = mock_summarize.call_args.args
+        _label, report, *_ = mock_summarize.call_args.args
         assert report["period_meta"]["is_complete"] is True
         assert report["period_meta"]["days_in_year"] == 366  # 2024 is a leap year
 
@@ -3588,7 +3588,7 @@ class TestIsExcluded:
         r = await client.get("/overview")
         assert r.status_code == 200
         data = r.json()
-        assert Decimal(data["expenses"]) == Decimal("-30.00")
+        assert Decimal(data["expenses"]) == Decimal("30.00")
 
 
 # ---------------------------------------------------------------------------

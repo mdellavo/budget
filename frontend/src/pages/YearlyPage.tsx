@@ -270,7 +270,11 @@ export default function YearlyPage() {
                           >
                             <td className="px-4 py-2 font-semibold text-gray-800">
                               <Link
-                                to={`/transactions?${yearParams(report.year, { category: cat.category })}`}
+                                to={`/transactions?${
+                                  cat.category === "Uncategorized"
+                                    ? yearParams(report.year, { uncategorized: "true" })
+                                    : yearParams(report.year, { category: cat.category })
+                                }`}
                                 className="hover:text-indigo-600 hover:underline"
                               >
                                 {cat.category}
@@ -292,7 +296,14 @@ export default function YearlyPage() {
                             >
                               <td className="pl-8 pr-4 py-1.5 text-gray-600">
                                 <Link
-                                  to={`/transactions?${yearParams(report.year, { category: cat.category, subcategory: sub.subcategory })}`}
+                                  to={`/transactions?${
+                                    cat.category === "Uncategorized"
+                                      ? yearParams(report.year, { uncategorized: "true" })
+                                      : yearParams(report.year, {
+                                          category: cat.category,
+                                          subcategory: sub.subcategory,
+                                        })
+                                  }`}
                                   className="hover:text-indigo-600 hover:underline"
                                 >
                                   {sub.subcategory}

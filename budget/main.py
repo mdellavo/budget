@@ -537,7 +537,11 @@ async def get_recurring_summary(
 
     try:
         result, in_tok, out_tok = await asyncio.to_thread(
-            report_summarizer.summarize, "Recurring Charges", report
+            report_summarizer.summarize,
+            "Recurring Charges",
+            report,
+            str(date_from) if date_from else None,
+            str(date_to) if date_to else None,
         )
     except Exception as e:
         logger.exception("AI summarization failed")
@@ -638,7 +642,11 @@ async def get_monthly_summary(
 
     try:
         result, in_tok, out_tok = await asyncio.to_thread(
-            report_summarizer.summarize, _format_month_label(month), report
+            report_summarizer.summarize,
+            _format_month_label(month),
+            report,
+            date_from,
+            date_to,
         )
     except Exception as e:
         logger.exception("AI summarization failed")
@@ -738,7 +746,11 @@ async def get_yearly_summary(
 
     try:
         result, in_tok, out_tok = await asyncio.to_thread(
-            report_summarizer.summarize, year, report
+            report_summarizer.summarize,
+            year,
+            report,
+            f"{year}-01-01",
+            f"{year}-12-31",
         )
     except Exception as e:
         logger.exception("AI summarization failed")
@@ -792,7 +804,7 @@ async def get_overview_summary(
     report = {
         "transaction_count": summary["transaction_count"],
         "income": str(income),
-        "expenses": str(expenses),
+        "expenses": str(abs(expenses)),
         "net": str(net),
         "savings_rate": round(savings_rate, 1) if savings_rate is not None else None,
         "top_expense_categories": [
@@ -826,7 +838,11 @@ async def get_overview_summary(
 
     try:
         result, in_tok, out_tok = await asyncio.to_thread(
-            report_summarizer.summarize, period_label, report
+            report_summarizer.summarize,
+            period_label,
+            report,
+            date_from,
+            date_to,
         )
     except Exception as e:
         logger.exception("AI summarization failed")
@@ -908,7 +924,7 @@ async def get_overview(
     return {
         "transaction_count": transaction_count,
         "income": str(income),
-        "expenses": str(expenses),
+        "expenses": str(abs(expenses)),
         "net": str(net),
         "savings_rate": savings_rate,
         "income_breakdown": income_breakdown,
@@ -1004,6 +1020,8 @@ async def get_trends_summary(
             report_summarizer.summarize,
             f"Spending Trends — {period_label}",
             report,
+            date_from,
+            date_to,
         )
     except Exception as e:
         logger.exception("AI summarization failed")
@@ -1231,6 +1249,8 @@ async def get_categories_summary(
             report_summarizer.summarize,
             f"Category Breakdown — {period_label}",
             report,
+            date_from,
+            date_to,
         )
     except Exception as e:
         logger.exception("AI summarization failed")
@@ -2539,10 +2559,13 @@ async def get_budget_summary(
     }
 
     try:
+        budget_date_from, budget_date_to = _month_date_range(month)
         result, in_tok, out_tok = await asyncio.to_thread(
             report_summarizer.summarize,
             f"Budget — {_format_month_label(month)}",
             report,
+            budget_date_from,
+            budget_date_to,
         )
     except Exception as e:
         logger.exception("AI summarization failed")

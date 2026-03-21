@@ -1,4 +1,5 @@
 import ReactMarkdown, { type Components } from "react-markdown";
+import { Link } from "react-router-dom";
 import type { ReportSummary } from "../types";
 
 interface AiSummaryCardProps {
@@ -12,6 +13,11 @@ const mdComponents: Components = {
   p: ({ children }) => <span>{children}</span>,
   strong: ({ children }) => <strong className="font-semibold text-gray-900">{children}</strong>,
   em: ({ children }) => <em className="italic">{children}</em>,
+  a: ({ href, children }) => (
+    <Link to={href ?? "#"} className="text-indigo-600 hover:underline font-medium">
+      {children}
+    </Link>
+  ),
 };
 
 export default function AiSummaryCard({

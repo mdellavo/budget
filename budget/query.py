@@ -253,11 +253,6 @@ class AnalyticsQueries:
             )
             or 0
         )
-        net = await self.db.scalar(
-            select(func.coalesce(func.sum(Transaction.amount), 0)).where(
-                *user_filters, *date_filters
-            )
-        ) or Decimal(0)
         income = await self.db.scalar(
             select(func.coalesce(func.sum(Transaction.amount), 0))
             .select_from(Transaction)
@@ -274,6 +269,7 @@ class AnalyticsQueries:
                 Transaction.amount < 0, *user_filters, *date_filters, transfer_filter
             )
         ) or Decimal(0)
+        net = income + expenses  # expenses is negative; net = income - |expenses|
         return {
             "transaction_count": transaction_count,
             "net": net,

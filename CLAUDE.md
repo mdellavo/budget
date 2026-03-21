@@ -36,14 +36,6 @@ Always run Python and pytest through the virtualenv:
 ./venv/bin/pytest              # run tests
 ```
 
-Or activate first:
-
-```bash
-source venv/bin/activate
-python ...
-pytest ...
-```
-
 ## Tests
 
 ```bash
@@ -68,9 +60,9 @@ pre-commit run --all-files    # run manually
 
 **Python hooks:** `trailing-whitespace`, `end-of-file-fixer`, `check-yaml`, `black`, `isort`, `mypy`, `flake8`.
 
-Config: black line length 88; isort profile `black`; flake8 ignores E203/E501 (`.flake8`); isort profile in `pyproject.toml`.
+Config: black line length 88; isort profile `black`; flake8 ignores E203/E501 (`.flake8`).
 
-**Frontend hooks:** `frontend-typecheck` (tsc --noEmit), `frontend-eslint` (ESLint 9 flat config), `frontend-prettier` (Prettier format check). All scoped to `frontend/src/`.
+**Frontend hooks:** `frontend-typecheck` (tsc --noEmit), `frontend-eslint`, `frontend-prettier`. All scoped to `frontend/src/`.
 
 Frontend scripts (run individually from `frontend/`):
 
@@ -82,7 +74,7 @@ npm run format          # Prettier (write)
 npm run format:check    # Prettier (check only — used by pre-commit)
 ```
 
-Config files: `frontend/eslint.config.js` (ESLint 9 flat config with typescript-eslint, react-hooks, react-refresh, prettier); `frontend/.prettierrc` (semi, double quotes, 2-space indent, trailing commas, printWidth 100).
+Config: `frontend/eslint.config.js`, `frontend/.prettierrc`.
 
 ## When making changes
 
@@ -124,11 +116,11 @@ All query classes take an `AsyncSession` and are instantiated per-request:
 - `AnalyticsQueries` — recurring, monthly, yearly, overview, category breakdown
 - `AccountQueries` — account CRUD + cursor pagination
 - `CsvImportQueries` — import tracking and enrichment progress
-- `MerchantQueries` — merchant CRUD, stats, merge, duplicate detection; pagination via `.paginate()` (not `.list()` — name was reserved due to a mypy conflict)
+- `MerchantQueries` — merchant CRUD, stats, merge, duplicate detection; pagination via `.paginate()`
 - `CategoryQueries` — category/subcategory lookup and creation
 - `TransactionQueries` — flexible filtering + cursor pagination
 - `BudgetQueries` — budget CRUD and spending rollup
-- `AiSummaryCacheQueries` — read/write cached AI summaries; keyed by `(user_id, period_type, period_key)` where `period_type` is `'monthly'`, `'yearly'`, or `'overview'` and `period_key` is e.g. `'2026-02'`, `'2026'`, or `'2026-01-01:2026-03-02'`; call `.invalidate_all()` after enrichment or transaction edits
+- `AiSummaryCacheQueries` — read/write cached AI summaries; keyed by `(user_id, period_type, period_key)` where `period_type` is `'monthly'`, `'yearly'`, or `'overview'` and `period_key` is e.g. `'2026-02'` or `'2026-01-01:2026-03-02'`; call `.invalidate_all()` after enrichment or transaction edits
 
 Pagination is cursor-based (keyset) via `after_id`. All paginated methods return `(items, has_more, next_cursor)`.
 
@@ -142,12 +134,12 @@ Pagination is cursor-based (keyset) via `after_id`. All paginated methods return
 | `MerchantDuplicateFinder` | haiku-4-5 | Identifies groups of duplicate merchant names |
 | `ReportSummarizer` | haiku-4-5 | Generates `{narrative, insights, recommendations}` for monthly, yearly, and overview reports; results cached in `AiSummaryCache` |
 
-Enrichment runs in a `BackgroundTask`: batches of 50, up to 3 concurrent, with retry (3 attempts, exponential backoff).
+Enrichment runs via **RQ** (Redis Queue): batches of 50, up to 3 concurrent, with retry (3 attempts, exponential backoff). Jobs are enqueued to the `enrichment` queue; the worker runs as a separate process (`rq worker enrichment`).
 
 ### CSV import flow
 
-1. `POST /import-csv` — detect columns (Claude), upsert Account + CsvImport, launch background task
-2. Background task — enrich in batches, commit after each batch, update `enriched_rows`
+1. `POST /import-csv` — detect columns (Claude), upsert Account + CsvImport, enqueue RQ job
+2. RQ job — enrich in batches, commit after each batch, update `enriched_rows`
 3. `GET /imports/{id}/progress` — poll status
 
 ### Frontend layout
@@ -159,6 +151,6 @@ Pages in `frontend/src/pages/`. API calls via typed client in `frontend/src/api/
 
 ## Known caveats
 
-- SQLite is used; schema is managed by Alembic. Run `./venv/bin/alembic upgrade head` to apply migrations. For existing databases that predate Alembic, run `./venv/bin/alembic stamp head` once to record the current state without re-running DDL. The app auto-runs `alembic upgrade head` on startup.
-- `MerchantQueries.list` was renamed to `MerchantQueries.paginate` to avoid a mypy issue where a method named `list` shadows the `list` builtin in sibling method annotations within the same class
-- `query.py` uses `from __future__ import annotations`. Any method inside a class that has a `list` method (e.g. `TransactionQueries`) must **not** use `list[T]` in annotations — use `Sequence[T]` from `collections.abc` instead, since `list[T]` resolves to the class method rather than the builtin under postponed evaluation
+- **Alembic**: schema is managed by Alembic; the app auto-runs `alembic upgrade head` on startup. For existing databases that predate Alembic, run `./venv/bin/alembic stamp head` once before starting.
+- **`MerchantQueries.paginate()`**: renamed from `.list()` to avoid a mypy issue where a method named `list` shadows the `list` builtin in sibling method annotations within the same class.
+- **`from __future__ import annotations`**: `query.py` uses postponed evaluation. Any method inside a class that has a `list` method (e.g. `TransactionQueries`) must **not** use `list[T]` in annotations — use `Sequence[T]` from `collections.abc` instead, since `list[T]` resolves to the class method rather than the builtin.

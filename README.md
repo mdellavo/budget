@@ -57,7 +57,7 @@ A personal finance app that imports bank/credit card CSVs, auto-categorizes tran
 ### Overview
 - Stat cards: total transactions, income, expenses, net change, and savings rate
 - **Date filter bar** — scope every stat, chart, and table to a time window:
-  - One-click presets: All time, Month to date, Year to date — defaults to Year to date on first visit
+  - One-click presets: All time, Month to date, Year to date — defaults to Month to date on first visit
   - Custom range: From / To month dropdowns (populated from your transaction history)
   - Filter state is stored in the URL so the browser back button restores it
 - **Sankey diagram** — visualizes money flow from income sources through expense categories to savings; click any node to jump to its transactions

@@ -38,8 +38,12 @@ function budgetLink(w: { scope: "category" | "subcategory"; name: string }): str
   const p = new URLSearchParams({
     date_from: monthToDateFrom(yyyymm),
     date_to: monthToDateTo(yyyymm),
-    [w.scope === "category" ? "category" : "subcategory"]: w.name,
   });
+  if (w.name === "Uncategorized") {
+    p.set("uncategorized", "true");
+  } else {
+    p.set(w.scope === "category" ? "category" : "subcategory", w.name);
+  }
   return `/transactions?${p.toString()}`;
 }
 
@@ -132,11 +136,22 @@ export default function OverviewPage() {
     }
   }
 
+  // Default to MTD on first load if no date range is set
+  useEffect(() => {
+    if (!fromMonth && !toMonth) {
+      applyPreset("mtd");
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   function categoryUrl(name: string): string {
     const p = new URLSearchParams();
     if (dateFrom) p.set("date_from", dateFrom);
     if (dateTo) p.set("date_to", dateTo);
-    p.set("category", name);
+    if (name === "Uncategorized") {
+      p.set("uncategorized", "true");
+    } else {
+      p.set("category", name);
+    }
     return `/transactions?${p.toString()}`;
   }
 
@@ -603,7 +618,11 @@ function SankeyChart({
         p.set("amount_min", "0.01");
         navigate(`/transactions?${p}`);
       } else if (expenseCatNames.has(label) && label !== "Other Expenses") {
-        p.set("category", label);
+        if (label === "Uncategorized") {
+          p.set("uncategorized", "true");
+        } else {
+          p.set("category", label);
+        }
         navigate(`/transactions?${p}`);
       } else if (label === "Other Expenses") {
         p.set("amount_max", "-0.01");
@@ -691,7 +710,11 @@ function DonutChart({ categories, dateFrom, dateTo }: DonutChartProps) {
       const p = new URLSearchParams();
       if (dateFrom) p.set("date_from", dateFrom);
       if (dateTo) p.set("date_to", dateTo);
-      p.set("category", label);
+      if (label === "Uncategorized") {
+        p.set("uncategorized", "true");
+      } else {
+        p.set("category", label);
+      }
       navigate(`/transactions?${p}`);
     }
 

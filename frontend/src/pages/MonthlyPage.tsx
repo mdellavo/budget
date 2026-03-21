@@ -306,7 +306,11 @@ export default function MonthlyPage() {
                           >
                             <td className="px-4 py-2 font-semibold text-gray-800">
                               <Link
-                                to={`/transactions?${monthParams(report.month, { category: cat.category })}`}
+                                to={`/transactions?${
+                                  cat.category === "Uncategorized"
+                                    ? monthParams(report.month, { uncategorized: "true" })
+                                    : monthParams(report.month, { category: cat.category })
+                                }`}
                                 className="hover:text-indigo-600 hover:underline"
                               >
                                 {cat.category}
@@ -328,7 +332,14 @@ export default function MonthlyPage() {
                             >
                               <td className="pl-8 pr-4 py-1.5 text-gray-600">
                                 <Link
-                                  to={`/transactions?${monthParams(report.month, { category: cat.category, subcategory: sub.subcategory })}`}
+                                  to={`/transactions?${
+                                    cat.category === "Uncategorized"
+                                      ? monthParams(report.month, { uncategorized: "true" })
+                                      : monthParams(report.month, {
+                                          category: cat.category,
+                                          subcategory: sub.subcategory,
+                                        })
+                                  }`}
                                   className="hover:text-indigo-600 hover:underline"
                                 >
                                   {sub.subcategory}
