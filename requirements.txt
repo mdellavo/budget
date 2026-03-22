@@ -10,5 +10,6 @@ google-auth
 requests
 redis
 rq
+rq-scheduler
 watchfiles
 alembic

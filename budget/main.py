@@ -30,6 +30,7 @@ from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 from pydantic import BaseModel
 from rq import Queue as _Queue
+from rq_scheduler import Scheduler as _Scheduler  # type: ignore[import-untyped]
 from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -53,6 +54,7 @@ from .jobs import (
     run_enrichment_job,
     run_reenrichment_for_sync_job,
     run_reenrichment_job,
+    run_scheduled_simplefin_sync_job,
     run_simplefin_sync_job,
 )
 from .models import (
@@ -92,6 +94,49 @@ _redis_conn = _redis.Redis.from_url(
     os.environ.get("REDIS_URL", "redis://localhost:6379")
 )
 _enrichment_queue = _Queue("enrichment", connection=_redis_conn)
+_scheduler = _Scheduler(queue=_enrichment_queue, connection=_redis_conn)
+
+
+def _schedule_simplefin_sync(
+    connection_id: int, user_id: int | None, interval_hours: int
+) -> str:
+    from datetime import timezone
+
+    job = _scheduler.schedule(
+        scheduled_time=datetime.now(timezone.utc),
+        func=run_scheduled_simplefin_sync_job,
+        args=[connection_id, user_id],
+        interval=interval_hours * 3600,
+        repeat=None,  # infinite
+        timeout=1800,
+    )
+    return job.id
+
+
+def _cancel_simplefin_schedule(job_id: str | None) -> None:
+    if not job_id:
+        return
+    try:
+        _scheduler.cancel(job_id)
+    except Exception:
+        logger.warning(
+            "Could not cancel scheduled job %s (may already be gone)", job_id
+        )
+
+
+def _get_next_run_at(job_id: str | None) -> str | None:
+    if not job_id:
+        return None
+    try:
+        from datetime import timezone
+
+        score = _redis_conn.zscore("rq:scheduler:scheduled_jobs", job_id)
+        if score is None:
+            return None
+        return datetime.fromtimestamp(score, tz=timezone.utc).isoformat()
+    except Exception:
+        logger.warning("Could not fetch next_run_at for job %s", job_id)
+        return None
 
 
 @asynccontextmanager
@@ -2790,7 +2835,12 @@ async def simplefin_connect(
         raise HTTPException(status_code=502, detail=f"Failed to claim access URL: {e}")
 
     sfq = SimplefinQueries(db, user_id=current_user.id)
-    await sfq.upsert_connection(access_url)
+    conn = await sfq.upsert_connection(access_url)
+    _cancel_simplefin_schedule(conn.scheduled_job_id)
+    job_id = _schedule_simplefin_sync(
+        conn.id, current_user.id, conn.sync_interval_hours
+    )
+    conn.scheduled_job_id = job_id
     await db.commit()
     return {"connected": True}
 
@@ -2809,6 +2859,54 @@ async def simplefin_get_connection(
         "last_synced_at": (
             conn.last_synced_at.isoformat() if conn.last_synced_at else None
         ),
+        "sync_interval_hours": conn.sync_interval_hours,
+        "auto_sync_enabled": conn.auto_sync_enabled,
+        "scheduled_job_id": conn.scheduled_job_id,
+        "next_run_at": _get_next_run_at(conn.scheduled_job_id),
+    }
+
+
+class SimplefinUpdateRequest(BaseModel):
+    sync_interval_hours: int | None = None
+    auto_sync_enabled: bool | None = None
+
+
+@app.patch("/simplefin/connection")
+async def simplefin_update_connection(
+    body: SimplefinUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if body.sync_interval_hours is not None and body.sync_interval_hours < 6:
+        raise HTTPException(
+            status_code=422, detail="sync_interval_hours must be at least 6"
+        )
+    sfq = SimplefinQueries(db, user_id=current_user.id)
+    conn = await sfq.get_connection()
+    if conn is None:
+        raise HTTPException(status_code=404, detail="No SimpleFIN connection found")
+
+    if body.sync_interval_hours is not None:
+        conn.sync_interval_hours = body.sync_interval_hours
+
+    if body.auto_sync_enabled is not None:
+        conn.auto_sync_enabled = body.auto_sync_enabled
+
+    _cancel_simplefin_schedule(conn.scheduled_job_id)
+    if conn.auto_sync_enabled:
+        job_id = _schedule_simplefin_sync(
+            conn.id, current_user.id, conn.sync_interval_hours
+        )
+        conn.scheduled_job_id = job_id
+    else:
+        conn.scheduled_job_id = None
+
+    await db.commit()
+    return {
+        "sync_interval_hours": conn.sync_interval_hours,
+        "auto_sync_enabled": conn.auto_sync_enabled,
+        "scheduled_job_id": conn.scheduled_job_id,
+        "next_run_at": _get_next_run_at(conn.scheduled_job_id),
     }
 
 
@@ -2817,9 +2915,12 @@ async def simplefin_delete_connection(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    deleted = await SimplefinQueries(db, user_id=current_user.id).delete_connection()
-    if not deleted:
+    sfq = SimplefinQueries(db, user_id=current_user.id)
+    conn = await sfq.get_connection()
+    if conn is None:
         raise HTTPException(status_code=404, detail="No SimpleFIN connection found")
+    _cancel_simplefin_schedule(conn.scheduled_job_id)
+    await sfq.delete_connection()
     await db.commit()
 
 

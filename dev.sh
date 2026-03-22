@@ -33,14 +33,16 @@ if ! docker ps --format '{{.Names}}' | grep -q '^budget-rq-dashboard$'; then
     eoranged/rq-dashboard --redis-url redis://host.docker.internal:6379
 fi
 
-# Create pane layout: three stacked horizontal splits
+# Create pane layout: four stacked horizontal splits
 tmux split-window -v -t "$SESSION:0.0"   # 0.0=top, 0.1=bottom
 tmux split-window -v -t "$SESSION:0.1"   # 0.0=top, 0.1=middle, 0.2=bottom
+tmux split-window -v -t "$SESSION:0.2"   # 0.0, 0.1, 0.2, 0.3=bottom
 
 # Send commands
 tmux send-keys -t "$SESSION:0.0" "cd '$ROOT' && source venv/bin/activate && uvicorn budget.main:app --reload" Enter
 tmux send-keys -t "$SESSION:0.1" "cd '$ROOT' && source venv/bin/activate && NO_PROXY=* watchfiles --filter python 'rq worker enrichment' budget" Enter
-tmux send-keys -t "$SESSION:0.2" "cd '$ROOT/frontend' && npm run dev" Enter
+tmux send-keys -t "$SESSION:0.2" "cd '$ROOT' && source venv/bin/activate && rqscheduler --url ${REDIS_URL:-redis://localhost:6379}" Enter
+tmux send-keys -t "$SESSION:0.3" "cd '$ROOT/frontend' && npm run dev" Enter
 
 tmux select-pane -t "$SESSION:0.0"
 tmux attach-session -t "$SESSION"

@@ -12,6 +12,7 @@ import {
   resetSimplefinCursor,
   setSimplefinAccountSyncEnabled,
   triggerSimplefinSync,
+  updateSimplefinConnection,
 } from "../api/client";
 import type {
   SimplefinAccount,
@@ -56,10 +57,17 @@ export default function SimplefinPage() {
   const [resettingCursor, setResettingCursor] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const [intervalHours, setIntervalHours] = useState(12);
+  const [savingInterval, setSavingInterval] = useState(false);
+  const [intervalError, setIntervalError] = useState<string | null>(null);
+
   async function loadData() {
     try {
       const [conn, syncList] = await Promise.all([getSimplefinConnection(), listSimplefinSyncs()]);
       setConnection(conn);
+      if (conn.connected && conn.sync_interval_hours != null) {
+        setIntervalHours(conn.sync_interval_hours);
+      }
       setSyncs(syncList.items);
       // Resume tracking if a sync is already in progress (e.g. navigated here mid-sync)
       const inProgressSync = syncList.items.find((s) => s.status === "in-progress");
@@ -204,6 +212,54 @@ export default function SimplefinPage() {
     }
   }
 
+  async function handleToggleAutoSync() {
+    if (!connection) return;
+    const newEnabled = !(connection.auto_sync_enabled ?? true);
+    setConnection((prev) => (prev ? { ...prev, auto_sync_enabled: newEnabled } : prev));
+    try {
+      const result = await updateSimplefinConnection({ auto_sync_enabled: newEnabled });
+      setConnection((prev) =>
+        prev
+          ? {
+              ...prev,
+              auto_sync_enabled: result.auto_sync_enabled,
+              scheduled_job_id: result.scheduled_job_id,
+              next_run_at: result.next_run_at,
+            }
+          : prev
+      );
+    } catch (err) {
+      setConnection((prev) => (prev ? { ...prev, auto_sync_enabled: !newEnabled } : prev));
+      alert(String(err));
+    }
+  }
+
+  async function handleSaveInterval() {
+    if (intervalHours < 6) {
+      setIntervalError("Minimum interval is 6 hours");
+      return;
+    }
+    setIntervalError(null);
+    setSavingInterval(true);
+    try {
+      const result = await updateSimplefinConnection({ sync_interval_hours: intervalHours });
+      setConnection((prev) =>
+        prev
+          ? {
+              ...prev,
+              sync_interval_hours: result.sync_interval_hours,
+              scheduled_job_id: result.scheduled_job_id,
+              next_run_at: result.next_run_at,
+            }
+          : prev
+      );
+    } catch (err) {
+      setIntervalError(String(err));
+    } finally {
+      setSavingInterval(false);
+    }
+  }
+
   if (loadError) {
     return <div className="p-8 text-red-600">Failed to load SimpleFIN status: {loadError}</div>;
   }
@@ -281,6 +337,60 @@ export default function SimplefinPage() {
                 {!connection.last_synced_at && (
                   <p className="text-xs text-gray-500">Never synced</p>
                 )}
+                {/* Auto-sync schedule */}
+                <div className="mt-3 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      role="switch"
+                      aria-checked={connection.auto_sync_enabled ?? true}
+                      aria-label="Auto-sync"
+                      onClick={handleToggleAutoSync}
+                      className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                        (connection.auto_sync_enabled ?? true) ? "bg-indigo-600" : "bg-gray-300"
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                          (connection.auto_sync_enabled ?? true)
+                            ? "translate-x-4"
+                            : "translate-x-0.5"
+                        }`}
+                      />
+                    </button>
+                    <span className="text-xs text-gray-600">Auto-sync</span>
+                  </div>
+                  {(connection.auto_sync_enabled ?? true) && (
+                    <>
+                      {connection.next_run_at && (
+                        <p className="text-xs text-gray-500">
+                          Next scheduled sync: {formatDate(connection.next_run_at)}
+                        </p>
+                      )}
+                      <div className="flex items-center gap-2">
+                        <label htmlFor="interval-input" className="text-xs text-gray-600">
+                          Sync every
+                        </label>
+                        <input
+                          id="interval-input"
+                          type="number"
+                          min={6}
+                          value={intervalHours}
+                          onChange={(e) => setIntervalHours(Number(e.target.value))}
+                          className="w-16 border border-gray-300 rounded-md px-2 py-1 text-sm text-center focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                        <span className="text-xs text-gray-600">hours</span>
+                        <button
+                          onClick={handleSaveInterval}
+                          disabled={savingInterval}
+                          className="px-3 py-1 bg-indigo-600 text-white text-xs font-medium rounded-md hover:bg-indigo-700 disabled:opacity-50"
+                        >
+                          {savingInterval ? "Saving…" : "Save"}
+                        </button>
+                      </div>
+                      {intervalError && <p className="text-xs text-red-600">{intervalError}</p>}
+                    </>
+                  )}
+                </div>
               </div>
               <div className="flex items-center gap-4">
                 <button

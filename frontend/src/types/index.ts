@@ -428,6 +428,10 @@ export interface SimplefinConnectionStatus {
   connected: boolean;
   created_at?: string;
   last_synced_at?: string | null;
+  sync_interval_hours?: number;
+  auto_sync_enabled?: boolean;
+  scheduled_job_id?: string | null;
+  next_run_at?: string | null;
 }
 
 export interface SimplefinSyncItem {

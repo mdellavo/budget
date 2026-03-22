@@ -4112,6 +4112,156 @@ class TestSimplefinRoutes:
         assert "sync_enabled" in accounts[0]
         assert accounts[0]["sync_enabled"] is True
 
+    def _mock_scheduler(self, mocker):
+        mock_job = mocker.MagicMock()
+        mock_job.id = "test-job-id-abc123"
+        mock_sched = mocker.patch("budget.main._scheduler")
+        mock_sched.schedule.return_value = mock_job
+        return mock_sched
+
+    async def test_connect_schedules_recurring_job(self, client, mocker):
+        mock_sched = self._mock_scheduler(mocker)
+        mocker.patch(
+            "budget.main._get_next_run_at", return_value="2026-03-23T12:00:00+00:00"
+        )
+        access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
+        mocker.patch(
+            "budget.main.asyncio.to_thread",
+            new=AsyncMock(return_value=access_url),
+        )
+        token = self._make_token("https://claim.example.com/claim/TOKEN")
+        r = await client.post("/simplefin/connect", json={"setup_token": token})
+        assert r.status_code == 200
+        assert mock_sched.schedule.called
+
+    async def test_delete_connection_cancels_scheduled_job(self, client, mocker):
+        mock_sched = self._mock_scheduler(mocker)
+        mocker.patch(
+            "budget.main._get_next_run_at", return_value="2026-03-23T12:00:00+00:00"
+        )
+        access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
+        mocker.patch(
+            "budget.main.asyncio.to_thread",
+            new=AsyncMock(return_value=access_url),
+        )
+        token = self._make_token("https://claim.example.com/claim/TOKEN")
+        await client.post("/simplefin/connect", json={"setup_token": token})
+
+        r = await client.delete("/simplefin/connection")
+        assert r.status_code == 204
+        mock_sched.cancel.assert_called_once_with("test-job-id-abc123")
+
+    async def test_patch_connection_updates_interval(self, client, mocker):
+        mock_sched = self._mock_scheduler(mocker)
+        mocker.patch(
+            "budget.main._get_next_run_at", return_value="2026-03-23T12:00:00+00:00"
+        )
+        access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
+        mocker.patch(
+            "budget.main.asyncio.to_thread",
+            new=AsyncMock(return_value=access_url),
+        )
+        token = self._make_token("https://claim.example.com/claim/TOKEN")
+        await client.post("/simplefin/connect", json={"setup_token": token})
+
+        r = await client.patch("/simplefin/connection", json={"sync_interval_hours": 8})
+        assert r.status_code == 200
+        data = r.json()
+        assert data["sync_interval_hours"] == 8
+        assert "next_run_at" in data
+        # schedule called twice: once on connect, once on patch
+        assert mock_sched.schedule.call_count == 2
+
+    async def test_patch_connection_rejects_interval_below_6(self, client, mocker):
+        self._mock_scheduler(mocker)
+        mocker.patch(
+            "budget.main._get_next_run_at", return_value="2026-03-23T12:00:00+00:00"
+        )
+        access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
+        mocker.patch(
+            "budget.main.asyncio.to_thread",
+            new=AsyncMock(return_value=access_url),
+        )
+        token = self._make_token("https://claim.example.com/claim/TOKEN")
+        await client.post("/simplefin/connect", json={"setup_token": token})
+
+        r = await client.patch("/simplefin/connection", json={"sync_interval_hours": 3})
+        assert r.status_code == 422
+
+    async def test_patch_connection_no_connection_returns_404(self, client, mocker):
+        self._mock_scheduler(mocker)
+        r = await client.patch(
+            "/simplefin/connection", json={"sync_interval_hours": 12}
+        )
+        assert r.status_code == 404
+
+    async def test_patch_disabling_auto_sync_cancels_job(self, client, mocker):
+        mock_sched = self._mock_scheduler(mocker)
+        mocker.patch(
+            "budget.main._get_next_run_at", return_value="2026-03-23T12:00:00+00:00"
+        )
+        access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
+        mocker.patch(
+            "budget.main.asyncio.to_thread",
+            new=AsyncMock(return_value=access_url),
+        )
+        token = self._make_token("https://claim.example.com/claim/TOKEN")
+        await client.post("/simplefin/connect", json={"setup_token": token})
+
+        r = await client.patch(
+            "/simplefin/connection", json={"auto_sync_enabled": False}
+        )
+        assert r.status_code == 200
+        data = r.json()
+        assert data["auto_sync_enabled"] is False
+        assert data["scheduled_job_id"] is None
+        # connect + patch both cancel; patch should not re-schedule
+        assert mock_sched.schedule.call_count == 1  # only the connect call
+
+    async def test_patch_enabling_auto_sync_schedules_job(self, client, mocker):
+        mock_sched = self._mock_scheduler(mocker)
+        mocker.patch(
+            "budget.main._get_next_run_at", return_value="2026-03-23T12:00:00+00:00"
+        )
+        access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
+        mocker.patch(
+            "budget.main.asyncio.to_thread",
+            new=AsyncMock(return_value=access_url),
+        )
+        token = self._make_token("https://claim.example.com/claim/TOKEN")
+        await client.post("/simplefin/connect", json={"setup_token": token})
+        await client.patch("/simplefin/connection", json={"auto_sync_enabled": False})
+
+        r = await client.patch(
+            "/simplefin/connection", json={"auto_sync_enabled": True}
+        )
+        assert r.status_code == 200
+        data = r.json()
+        assert data["auto_sync_enabled"] is True
+        assert data["scheduled_job_id"] == "test-job-id-abc123"
+        # 2 schedules: connect + re-enable
+        assert mock_sched.schedule.call_count == 2
+
+    async def test_get_connection_includes_schedule_fields(self, client, mocker):
+        self._mock_scheduler(mocker)
+        mocker.patch(
+            "budget.main._get_next_run_at", return_value="2026-03-23T12:00:00+00:00"
+        )
+        access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
+        mocker.patch(
+            "budget.main.asyncio.to_thread",
+            new=AsyncMock(return_value=access_url),
+        )
+        token = self._make_token("https://claim.example.com/claim/TOKEN")
+        await client.post("/simplefin/connect", json={"setup_token": token})
+
+        r = await client.get("/simplefin/connection")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["sync_interval_hours"] == 12
+        assert data["auto_sync_enabled"] is True
+        assert data["next_run_at"] == "2026-03-23T12:00:00+00:00"
+
 
 # ---------------------------------------------------------------------------
 # Forecast

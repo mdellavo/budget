@@ -24,6 +24,19 @@ services:
     depends_on:
       - redis
 
+  scheduler:
+    build: .
+    command: ["rqscheduler", "--url", "redis://redis:6379"]
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - DATABASE_URL=sqlite+aiosqlite:////data/budget.db
+      - REDIS_URL=redis://redis:6379
+      - SECRET_KEY=${SECRET_KEY}
+    volumes:
+      - budget_data:/data
+    depends_on:
+      - redis
+
   redis:
     image: redis:7-alpine
     ports:

@@ -1408,3 +1408,36 @@ def run_simplefin_sync_job(
     except Exception:
         logger.exception("run_simplefin_sync_job failed for sync_id=%d", sync_id)
         raise
+
+
+async def _run_scheduled_simplefin_sync(
+    connection_id: int, user_id: int | None
+) -> None:
+    async with AsyncSessionLocal() as db:
+        conn = await db.get(SimplefinConnection, connection_id)
+        if conn is None:
+            logger.warning(
+                "Scheduled sync: SimpleFIN connection %d not found — skipping",
+                connection_id,
+            )
+            return
+        sfq = SimplefinQueries(db, user_id=user_id)
+        sync = await sfq.create_sync(connection_id, row_count=0)
+        await db.commit()
+        sync_id = sync.id
+    await _run_simplefin_sync(sync_id, connection_id, user_id)
+
+
+def run_scheduled_simplefin_sync_job(
+    connection_id: int, user_id: int | None = None
+) -> None:
+    _setup_worker_logging()
+    logger.info("Scheduled SimpleFIN sync starting for connection_id=%d", connection_id)
+    try:
+        asyncio.run(_run_scheduled_simplefin_sync(connection_id, user_id))
+    except Exception:
+        logger.exception(
+            "run_scheduled_simplefin_sync_job failed for connection_id=%d",
+            connection_id,
+        )
+        raise

@@ -1095,6 +1095,16 @@ export default function HelpPage() {
               account&apos;s transactions from being imported on future syncs — useful for excluding
               accounts you manage elsewhere.
             </p>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">
+              Automatic scheduled sync
+            </h3>
+            <p>
+              When you connect SimpleFIN, automatic syncing is enabled by default and will run every
+              12 hours in the background. You can see the next scheduled sync time, toggle auto-sync
+              on or off, and change the interval (minimum 6 hours) using the controls in the
+              Connection panel. Changing the interval takes effect immediately — the existing
+              scheduled job is replaced. Disconnecting cancels the scheduled job automatically.
+            </p>
             <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Sync history</h3>
             <p>
               The Sync History table lists every sync run with its date, status (complete /

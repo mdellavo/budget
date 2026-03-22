@@ -8,6 +8,16 @@ resource "aws_cloudwatch_log_group" "redis" {
   retention_in_days = 7
 }
 
+resource "aws_cloudwatch_log_group" "worker" {
+  name              = "/ecs/${var.app_name}/${var.environment}/worker"
+  retention_in_days = 7
+}
+
+resource "aws_cloudwatch_log_group" "scheduler" {
+  name              = "/ecs/${var.app_name}/${var.environment}/scheduler"
+  retention_in_days = 7
+}
+
 # ALB
 resource "aws_lb" "api" {
   name               = "${var.app_name}-${var.environment}-api"
@@ -123,6 +133,74 @@ resource "aws_ecs_task_definition" "api" {
           awslogs-group         = aws_cloudwatch_log_group.redis.name
           awslogs-region        = var.aws_region
           awslogs-stream-prefix = "redis"
+        }
+      }
+    },
+    {
+      name      = "worker"
+      image     = "${aws_ecr_repository.api.repository_url}:latest"
+      essential = false
+      command   = ["rq", "worker", "--url", "redis://localhost:6379", "enrichment"]
+      environment = [
+        {
+          name  = "REDIS_URL"
+          value = "redis://localhost:6379"
+        }
+      ]
+      secrets = [
+        {
+          name      = "DATABASE_URL"
+          valueFrom = aws_secretsmanager_secret.database_url.arn
+        },
+        {
+          name      = "ANTHROPIC_API_KEY"
+          valueFrom = aws_secretsmanager_secret.anthropic_api_key.arn
+        },
+        {
+          name      = "SECRET_KEY"
+          valueFrom = aws_secretsmanager_secret.secret_key.arn
+        },
+      ]
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = aws_cloudwatch_log_group.worker.name
+          awslogs-region        = var.aws_region
+          awslogs-stream-prefix = "ecs"
+        }
+      }
+    },
+    {
+      name      = "scheduler"
+      image     = "${aws_ecr_repository.api.repository_url}:latest"
+      essential = false
+      command   = ["rqscheduler", "--url", "redis://localhost:6379"]
+      environment = [
+        {
+          name  = "REDIS_URL"
+          value = "redis://localhost:6379"
+        }
+      ]
+      secrets = [
+        {
+          name      = "DATABASE_URL"
+          valueFrom = aws_secretsmanager_secret.database_url.arn
+        },
+        {
+          name      = "ANTHROPIC_API_KEY"
+          valueFrom = aws_secretsmanager_secret.anthropic_api_key.arn
+        },
+        {
+          name      = "SECRET_KEY"
+          valueFrom = aws_secretsmanager_secret.secret_key.arn
+        },
+      ]
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = aws_cloudwatch_log_group.scheduler.name
+          awslogs-region        = var.aws_region
+          awslogs-stream-prefix = "ecs"
         }
       }
     }

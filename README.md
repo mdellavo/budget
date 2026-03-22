@@ -12,6 +12,7 @@ A personal finance app that imports bank/credit card CSVs, auto-categorizes tran
 
 ### SimpleFIN Integration
 - Connect your bank accounts via [SimpleFIN Bridge](https://beta-bridge.simplefin.org) — paste a one-time Setup Token and the app claims an Access URL automatically
+- **Automatic scheduled sync** — syncs run automatically every 12 hours by default (configurable, minimum 6 hours); toggle auto-sync on/off or change the interval from the SimpleFIN page
 - **Sync Now** fetches the latest transactions from all connected accounts; subsequent syncs are incremental (cursor-based) so only new transactions are imported
 - Fetched transactions go through the same AI enrichment pipeline as CSV imports (merchant, category, recurring detection)
 - **Deduplication** — each SimpleFIN transaction has a stable `id`; re-syncing the same date range never creates duplicates

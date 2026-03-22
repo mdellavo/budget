@@ -883,6 +883,24 @@ export async function disconnectSimplefin(): Promise<void> {
   }
 }
 
+export async function updateSimplefinConnection(update: {
+  sync_interval_hours?: number;
+  auto_sync_enabled?: boolean;
+}): Promise<{
+  sync_interval_hours: number;
+  auto_sync_enabled: boolean;
+  scheduled_job_id: string | null;
+  next_run_at: string | null;
+}> {
+  return handleResponse(
+    await fetch(`${BASE}/simplefin/connection`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify(update),
+    })
+  );
+}
+
 export async function resetSimplefinCursor(): Promise<void> {
   const res = await fetch(`${BASE}/simplefin/connection/reset-cursor`, {
     method: "POST",

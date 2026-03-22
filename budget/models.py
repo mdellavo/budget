@@ -299,6 +299,13 @@ class SimplefinConnection(Base):
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
     last_synced_at: Mapped[datetime | None] = mapped_column(nullable=True)
     last_cursor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    scheduled_job_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    sync_interval_hours: Mapped[int] = mapped_column(
+        Integer, default=12, server_default="12"
+    )
+    auto_sync_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="1"
+    )
 
     user: Mapped["User"] = relationship(back_populates="simplefin_connection")
     syncs: Mapped[list["SimplefinSync"]] = relationship(back_populates="connection")

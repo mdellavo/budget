@@ -245,4 +245,131 @@ describe("SimplefinPage", () => {
     expect(screen.getByText("18")).toBeInTheDocument();
     expect(screen.getByText("2")).toBeInTheDocument();
   });
+
+  it("shows auto-sync toggle when connected", async () => {
+    server.use(
+      http.get("/api/simplefin/connection", () =>
+        HttpResponse.json({
+          connected: true,
+          created_at: "2026-03-01T10:00:00",
+          last_synced_at: null,
+          sync_interval_hours: 12,
+          auto_sync_enabled: true,
+          scheduled_job_id: "abc-123",
+          next_run_at: "2026-03-22T22:00:00.000Z",
+        })
+      )
+    );
+    renderPage();
+    await screen.findByText("Connected");
+    expect(screen.getByRole("switch", { name: "Auto-sync" })).toBeInTheDocument();
+    expect(screen.getByText(/Next scheduled sync/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Sync every")).toBeInTheDocument();
+  });
+
+  it("hides interval editor when auto-sync is disabled", async () => {
+    server.use(
+      http.get("/api/simplefin/connection", () =>
+        HttpResponse.json({
+          connected: true,
+          created_at: "2026-03-01T10:00:00",
+          last_synced_at: null,
+          sync_interval_hours: 12,
+          auto_sync_enabled: false,
+          scheduled_job_id: null,
+          next_run_at: null,
+        })
+      )
+    );
+    renderPage();
+    await screen.findByText("Connected");
+    expect(screen.getByRole("switch", { name: "Auto-sync" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Sync every")).not.toBeInTheDocument();
+  });
+
+  it("toggling auto-sync off calls PATCH with auto_sync_enabled: false", async () => {
+    let patchBody: unknown = null;
+    server.use(
+      http.get("/api/simplefin/connection", () =>
+        HttpResponse.json({
+          connected: true,
+          created_at: "2026-03-01T10:00:00",
+          last_synced_at: null,
+          sync_interval_hours: 12,
+          auto_sync_enabled: true,
+          scheduled_job_id: "abc-123",
+          next_run_at: null,
+        })
+      ),
+      http.patch("/api/simplefin/connection", async ({ request }) => {
+        patchBody = await request.json();
+        return HttpResponse.json({
+          sync_interval_hours: 12,
+          auto_sync_enabled: false,
+          scheduled_job_id: null,
+          next_run_at: null,
+        });
+      })
+    );
+    renderPage();
+    await screen.findByRole("switch", { name: "Auto-sync" });
+    await userEvent.click(screen.getByRole("switch", { name: "Auto-sync" }));
+    await waitFor(() => expect(patchBody).toEqual({ auto_sync_enabled: false }));
+  });
+
+  it("save interval button calls PATCH with sync_interval_hours", async () => {
+    let patchBody: unknown = null;
+    server.use(
+      http.get("/api/simplefin/connection", () =>
+        HttpResponse.json({
+          connected: true,
+          created_at: "2026-03-01T10:00:00",
+          last_synced_at: null,
+          sync_interval_hours: 12,
+          auto_sync_enabled: true,
+          scheduled_job_id: "abc-123",
+          next_run_at: null,
+        })
+      ),
+      http.patch("/api/simplefin/connection", async ({ request }) => {
+        patchBody = await request.json();
+        return HttpResponse.json({
+          sync_interval_hours: 8,
+          auto_sync_enabled: true,
+          scheduled_job_id: "abc-123",
+          next_run_at: "2026-03-23T08:00:00.000Z",
+        });
+      })
+    );
+    renderPage();
+    await screen.findByRole("button", { name: "Save" });
+    const input = screen.getByLabelText("Sync every");
+    await userEvent.clear(input);
+    await userEvent.type(input, "8");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patchBody).toEqual({ sync_interval_hours: 8 }));
+  });
+
+  it("shows validation error when interval is below 6", async () => {
+    server.use(
+      http.get("/api/simplefin/connection", () =>
+        HttpResponse.json({
+          connected: true,
+          created_at: "2026-03-01T10:00:00",
+          last_synced_at: null,
+          sync_interval_hours: 12,
+          auto_sync_enabled: true,
+          scheduled_job_id: null,
+          next_run_at: null,
+        })
+      )
+    );
+    renderPage();
+    await screen.findByRole("button", { name: "Save" });
+    const input = screen.getByLabelText("Sync every");
+    await userEvent.clear(input);
+    await userEvent.type(input, "3");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Minimum interval is 6 hours");
+  });
 });

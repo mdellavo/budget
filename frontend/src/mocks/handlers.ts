@@ -66,9 +66,25 @@ export const handlers = [
   http.get("/api/recurring/summary", () => HttpResponse.json(null, { status: 502 })),
   http.get("/api/category-trends/summary", () => HttpResponse.json(null, { status: 502 })),
   http.post("/api/transfers/rematch", () => HttpResponse.json({ pairs_linked: 0 })),
-  http.get("/api/simplefin/connection", () => HttpResponse.json({ connected: false })),
+  http.get("/api/simplefin/connection", () =>
+    HttpResponse.json({
+      connected: false,
+      sync_interval_hours: 12,
+      auto_sync_enabled: true,
+      scheduled_job_id: null,
+      next_run_at: null,
+    })
+  ),
   http.post("/api/simplefin/connect", () => HttpResponse.json({ connected: true })),
   http.delete("/api/simplefin/connection", () => new HttpResponse(null, { status: 204 })),
+  http.patch("/api/simplefin/connection", () =>
+    HttpResponse.json({
+      sync_interval_hours: 12,
+      auto_sync_enabled: true,
+      scheduled_job_id: "abc-123",
+      next_run_at: new Date(Date.now() + 12 * 3600 * 1000).toISOString(),
+    })
+  ),
   http.post("/api/simplefin/sync", () => HttpResponse.json({ sync_id: 1, status: "processing" })),
   http.get("/api/simplefin/sync/:id/progress", () =>
     HttpResponse.json({
