@@ -35,6 +35,7 @@ A personal finance app that imports bank/credit card CSVs, auto-categorizes tran
 - **Suspicious activity detection** — Claude scores each transaction 0–100 for anomaly risk; a ⚠ badge appears on anything ≥ 50 with a one-sentence explanation; filterable in the Advanced panel
 - **Pattern-based anomaly detection** — four rule-based alert types detected automatically after each enrichment: unusual amount (charge > 2× median for that merchant), new merchant (first-ever transaction), bill increase (recurring charge ≥ 10% higher than last), and possible duplicate (same account + merchant + amount within 3 days). An amber `!` badge appears on affected transactions.
 - **Alerts page** — unified feed (Reports → Alerts) combining Claude's suspicious flags and all pattern-based anomalies; filter by alert type or date range; dismiss individual alerts or suppress an entire merchant
+- **Forecast page** — end-of-month spend projections by category (70% current pace + 30% 3-month historical average, with budget over/under highlighted), plus a 3-month rolling cash flow forecast broken down into recurring fixed items and variable category averages
 - **Low Confidence Review page** — dedicated report listing all transactions with confidence score < 60, sorted worst-first; select rows and click Re-enrich to get fresh classifications
 - Filter bar with autocomplete for merchant, category, subcategory, account, cardholder, and tag fields
 - Natural-language search — type a plain-English query (e.g. "coffee shops last month") and Claude translates it to filter parameters
@@ -313,6 +314,6 @@ Set `domain_name` and `acm_certificate_arn` in `terraform.tfvars`. The ACM certi
 ### AI-powered analysis
 
 - [x] **Anomaly & alert detection** — flag unusual charges for a known merchant, first-time merchant appearances, duplicate transactions, and bill amount changes (e.g. subscription price increase)
-- [ ] **Forecasting** — project end-of-month spend by category at current pace; cash flow forecast based on known recurring income and expenses
+- [x] **Forecasting** — project end-of-month spend by category at current pace; cash flow forecast based on known recurring income and expenses
 - [ ] **Savings opportunity detection** — identify unused subscriptions (no related transactions in 60+ days), redundant same-category services, and category-level benchmarking
 - [ ] **Goal tracking** — "at this savings rate you'll reach $10k in 4 months"; scenario modeling ("if you cut dining by 30% you save $180/month")

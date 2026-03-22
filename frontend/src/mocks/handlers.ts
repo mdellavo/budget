@@ -101,5 +101,17 @@ export const handlers = [
   http.get("/api/alerts", () =>
     HttpResponse.json({ items: [], has_more: false, next_cursor: null })
   ),
+  http.get("/api/forecast", () =>
+    HttpResponse.json({
+      current_month: {
+        month: "2024-03",
+        days_elapsed: 15,
+        days_in_month: 31,
+        categories: [],
+        total_projected: "0.00",
+      },
+      cash_flow: [],
+    })
+  ),
   http.post("/api/alerts/:alertId/dismiss", () => HttpResponse.json({ ok: true })),
 ];

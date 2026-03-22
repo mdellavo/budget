@@ -4,6 +4,7 @@ import type {
   AiSummaryDebugResponse,
   AlertsResponse,
   BudgetItem,
+  ForecastResponse,
   BudgetsResponse,
   CardHolderItem,
   CardHoldersResponse,
@@ -988,5 +989,11 @@ export async function detectTransactionAlerts(
       method: "POST",
       headers: authHeaders(),
     })
+  );
+}
+
+export async function getForecast(): Promise<ForecastResponse> {
+  return handleResponse<ForecastResponse>(
+    await fetch(`${BASE}/forecast`, { headers: authHeaders() })
   );
 }

@@ -96,6 +96,11 @@ export default function HelpPage() {
             </a>
           </li>
           <li>
+            <a href="#forecast" className="hover:underline">
+              Forecast
+            </a>
+          </li>
+          <li>
             <a href="#tags" className="hover:underline">
               Tags
             </a>
@@ -995,6 +1000,53 @@ export default function HelpPage() {
                 The list updates automatically as new transactions are enriched — no manual refresh
                 needed.
               </li>
+            </ul>
+          </div>
+        </section>
+
+        <section id="forecast">
+          <h2 className="text-xl font-semibold text-gray-900 mb-3">Forecast</h2>
+          <div className="prose prose-sm text-gray-600 space-y-2">
+            <p>
+              The <strong>Forecast</strong> page (Transactions → Forecast) projects your spending
+              and cash flow forward using your transaction history. No AI is involved — all
+              projections use pure arithmetic on your data.
+            </p>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">
+              End-of-month projections
+            </h3>
+            <ul className="list-disc list-inside space-y-1">
+              <li>
+                Shows the current month&rsquo;s projected final spend for each expense category.
+              </li>
+              <li>
+                Projection = 70% linear pace (spent ÷ days elapsed × days in month) + 30% historical
+                average (last 3 completed months for that category). Falls back to pure linear when
+                fewer than 2 prior months of data exist.
+              </li>
+              <li>
+                Categories with a budget set show the limit and an over/under column. Rows that
+                project over budget are highlighted in red.
+              </li>
+            </ul>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">
+              3-month cash flow forecast
+            </h3>
+            <ul className="list-disc list-inside space-y-1">
+              <li>
+                Projects income and expenses for each of the next 3 calendar months using a bar
+                chart plus collapsible detail rows.
+              </li>
+              <li>
+                <strong>Fixed (recurring)</strong> items are detected from your transaction history
+                and projected at their computed monthly cost. Income sources (payroll etc.) and
+                expense commitments (rent, subscriptions etc.) are listed separately.
+              </li>
+              <li>
+                <strong>Variable</strong> items use a 3-month trailing average per expense category,
+                with recurring transactions excluded to avoid double-counting.
+              </li>
+              <li>The cumulative net after all 3 months is shown below the chart.</li>
             </ul>
           </div>
         </section>

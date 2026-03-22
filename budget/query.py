@@ -2916,3 +2916,355 @@ class AlertQueries:
             next_cursor = f"{last['_sort_date'].isoformat()}:{last['_sort_tx_id']}"
 
         return page, has_more, next_cursor
+
+
+# ---------------------------------------------------------------------------
+# ForecastQueries
+# ---------------------------------------------------------------------------
+
+_FORECAST_FREQUENCY_RANGES = [
+    ("weekly", 5, 10),
+    ("biweekly", 11, 18),
+    ("monthly", 22, 45),
+    ("quarterly", 60, 120),
+    ("annual", 300, 400),
+]
+_FORECAST_MONTHLY_FACTORS: dict[str, Decimal] = {
+    "weekly": Decimal(52) / Decimal(12),
+    "biweekly": Decimal(26) / Decimal(12),
+    "monthly": Decimal(1),
+    "quarterly": Decimal(1) / Decimal(3),
+    "annual": Decimal(1) / Decimal(12),
+}
+
+
+def _forecast_classify_gap(median_days: float) -> str | None:
+    for name, lo, hi in _FORECAST_FREQUENCY_RANGES:
+        if lo <= median_days <= hi:
+            return name
+    return None
+
+
+class ForecastQueries:
+    def __init__(self, db: AsyncSession, user_id: int | None = None) -> None:
+        self.db = db
+        self.user_id = user_id
+
+    def _user_filter(self) -> list:
+        base = [Transaction.is_excluded == False]  # noqa: E712
+        if self.user_id is not None:
+            base.append(Transaction.user_id == self.user_id)
+        return base
+
+    def _transfer_cat_subq(self):
+        stmt = select(Category.id).where(Category.name == "Transfer")
+        if self.user_id is not None:
+            stmt = stmt.where(Category.user_id == self.user_id)
+        return stmt.scalar_subquery()
+
+    @staticmethod
+    def _month_offset(month: str, offset: int) -> str:
+        year, mon = int(month[:4]), int(month[5:7])
+        mon += offset
+        while mon <= 0:
+            mon += 12
+            year -= 1
+        while mon > 12:
+            mon -= 12
+            year += 1
+        return f"{year:04d}-{mon:02d}"
+
+    async def _get_category_spend(self, month: str) -> dict[str, Decimal]:
+        """Expense totals per category for a given month (values are negative)."""
+        rows = (
+            await self.db.execute(
+                select(
+                    func.coalesce(Category.name, "Uncategorized").label("category"),
+                    func.sum(Transaction.amount).label("total"),
+                )
+                .select_from(Transaction)
+                .outerjoin(Subcategory, Transaction.subcategory_id == Subcategory.id)
+                .outerjoin(Category, Subcategory.category_id == Category.id)
+                .where(
+                    func.strftime("%Y-%m", Transaction.date) == month,
+                    Transaction.amount < 0,
+                    *self._user_filter(),
+                    or_(
+                        Subcategory.category_id.is_(None),
+                        ~Subcategory.category_id.in_(self._transfer_cat_subq()),
+                    ),
+                )
+                .group_by(Category.name)
+            )
+        ).all()
+        return {r.category: Decimal(str(r.total)) for r in rows}
+
+    async def _get_nonrecurring_category_spend(self, month: str) -> dict[str, Decimal]:
+        """Like _get_category_spend but excludes is_recurring transactions."""
+        rows = (
+            await self.db.execute(
+                select(
+                    func.coalesce(Category.name, "Uncategorized").label("category"),
+                    func.sum(Transaction.amount).label("total"),
+                )
+                .select_from(Transaction)
+                .outerjoin(Subcategory, Transaction.subcategory_id == Subcategory.id)
+                .outerjoin(Category, Subcategory.category_id == Category.id)
+                .where(
+                    func.strftime("%Y-%m", Transaction.date) == month,
+                    Transaction.amount < 0,
+                    Transaction.is_recurring == False,  # noqa: E712
+                    *self._user_filter(),
+                    or_(
+                        Subcategory.category_id.is_(None),
+                        ~Subcategory.category_id.in_(self._transfer_cat_subq()),
+                    ),
+                )
+                .group_by(Category.name)
+            )
+        ).all()
+        return {r.category: Decimal(str(r.total)) for r in rows}
+
+    async def _get_budget_limits(self) -> dict[str, Decimal]:
+        """Category-level budget limits keyed by category name."""
+        budget_filter = []
+        if self.user_id is not None:
+            budget_filter = [Budget.user_id == self.user_id]
+        rows = (
+            await self.db.execute(
+                select(
+                    Category.name.label("category_name"),
+                    Budget.amount_limit,
+                )
+                .join(Category, Budget.category_id == Category.id)
+                .where(Budget.category_id.isnot(None), *budget_filter)
+            )
+        ).all()
+        return {r.category_name: Decimal(str(r.amount_limit)) for r in rows}
+
+    async def _get_recurring_items(self) -> list[dict]:
+        """Detect recurring groups and return monthly cost + income flag."""
+        from collections import defaultdict
+        from statistics import median
+
+        rows = await AnalyticsQueries(
+            self.db, self.user_id
+        ).get_recurring_transactions()
+        groups: dict = defaultdict(list)
+        for r in rows:
+            key = (
+                r.merchant_id
+                if r.merchant_id is not None
+                else f"desc:{r.description.strip().lower()}"
+            )
+            groups[key].append(r)
+        items = []
+        for txns in groups.values():
+            if len(txns) < 2:
+                continue
+            dates = sorted(t.date for t in txns)
+            gaps = [(dates[i + 1] - dates[i]).days for i in range(len(dates) - 1)]
+            median_gap = median(gaps)
+            frequency = _forecast_classify_gap(median_gap)
+            if frequency is None:
+                continue
+            amounts = [t.amount for t in txns]
+            median_amount = median(amounts)
+            abs_monthly = (
+                abs(Decimal(str(median_amount))) * _FORECAST_MONTHLY_FACTORS[frequency]
+            )
+            rep = txns[0]
+            items.append(
+                {
+                    "label": rep.merchant_name or rep.description,
+                    "monthly_cost": abs_monthly,
+                    "is_income": median_amount > 0,
+                }
+            )
+        return items
+
+    async def _get_avg_variable_income(self, current_month: str) -> Decimal:
+        """3-month trailing average of non-recurring income (excludes current month)."""
+        transfer_filter = or_(
+            Subcategory.category_id.is_(None),
+            ~Subcategory.category_id.in_(self._transfer_cat_subq()),
+        )
+        total = Decimal(0)
+        months_with_data = 0
+        for i in range(1, 4):
+            hist_month = self._month_offset(current_month, -i)
+            income = (
+                await self.db.scalar(
+                    select(func.coalesce(func.sum(Transaction.amount), 0))
+                    .select_from(Transaction)
+                    .outerjoin(
+                        Subcategory, Transaction.subcategory_id == Subcategory.id
+                    )
+                    .where(
+                        func.strftime("%Y-%m", Transaction.date) == hist_month,
+                        Transaction.amount > 0,
+                        Transaction.is_recurring == False,  # noqa: E712
+                        *self._user_filter(),
+                        transfer_filter,
+                    )
+                )
+            ) or Decimal(0)
+            income_dec = Decimal(str(income))
+            if income_dec > 0:
+                total += income_dec
+                months_with_data += 1
+        return total / months_with_data if months_with_data > 0 else Decimal(0)
+
+    async def get_current_month_projection(self) -> dict:
+        """End-of-month spend projections by category for the current month."""
+        from calendar import monthrange
+
+        today = date.today()
+        month = today.strftime("%Y-%m")
+        days_elapsed = today.day
+        year, mon = today.year, today.month
+        days_in_month = monthrange(year, mon)[1]
+
+        current_spend = await self._get_category_spend(month)
+
+        history: list[dict[str, Decimal]] = []
+        for i in range(1, 4):
+            hist_month = self._month_offset(month, -i)
+            hist_spend = await self._get_category_spend(hist_month)
+            if hist_spend:
+                history.append(hist_spend)
+
+        budget_limits = await self._get_budget_limits()
+
+        all_cats: set[str] = set(current_spend.keys())
+        for h in history:
+            all_cats.update(h.keys())
+
+        Q = Decimal("0.01")
+        categories = []
+        total_projected = Decimal(0)
+        for cat in sorted(all_cats):
+            spent = current_spend.get(cat, Decimal(0))
+            linear = spent * Decimal(days_in_month) / Decimal(max(days_elapsed, 1))
+            hist_vals = [h[cat] for h in history if cat in h]
+            if len(hist_vals) >= 2:
+                hist_avg = sum(hist_vals, Decimal(0)) / Decimal(len(hist_vals))
+                projected = Decimal("0.7") * linear + Decimal("0.3") * hist_avg
+            else:
+                projected = linear
+            budget_limit = budget_limits.get(cat)
+            over_budget = budget_limit is not None and abs(projected) > budget_limit
+            total_projected += projected
+            categories.append(
+                {
+                    "category": cat,
+                    "spent": str(spent.quantize(Q)),
+                    "projected": str(projected.quantize(Q)),
+                    "budget": (
+                        str((-budget_limit).quantize(Q))
+                        if budget_limit is not None
+                        else None
+                    ),
+                    "over_budget": over_budget,
+                }
+            )
+
+        categories.sort(key=lambda x: Decimal(str(x["projected"])))
+        return {
+            "month": month,
+            "days_elapsed": days_elapsed,
+            "days_in_month": days_in_month,
+            "categories": categories,
+            "total_projected": str(total_projected.quantize(Q)),
+        }
+
+    async def get_cash_flow_forecast(self) -> list[dict]:
+        """Projected income/expenses for each of the next 3 months."""
+        today = date.today()
+        current_month = today.strftime("%Y-%m")
+
+        recurring_items = await self._get_recurring_items()
+        variable_income = await self._get_avg_variable_income(current_month)
+
+        variable_history: list[dict[str, Decimal]] = []
+        for i in range(1, 4):
+            hist_month = self._month_offset(current_month, -i)
+            hist = await self._get_nonrecurring_category_spend(hist_month)
+            if hist:
+                variable_history.append(hist)
+
+        all_var_cats: set[str] = set()
+        for h in variable_history:
+            all_var_cats.update(h.keys())
+
+        variable_avgs: dict[str, Decimal] = {}
+        for cat in all_var_cats:
+            vals = [h[cat] for h in variable_history if cat in h]
+            if vals:
+                variable_avgs[cat] = sum(vals, Decimal(0)) / Decimal(len(vals))
+
+        Q = Decimal("0.01")
+        result = []
+        cumulative_net = Decimal(0)
+        for i in range(1, 4):
+            forecast_month = self._month_offset(current_month, i)
+
+            income_items = []
+            total_income = Decimal(0)
+            for item in recurring_items:
+                if item["is_income"]:
+                    mc = item["monthly_cost"].quantize(Q)
+                    income_items.append(
+                        {
+                            "label": item["label"],
+                            "amount": str(mc),
+                            "is_recurring": True,
+                        }
+                    )
+                    total_income += mc
+            if variable_income > 0:
+                vi = variable_income.quantize(Q)
+                income_items.append(
+                    {"label": "Other income", "amount": str(vi), "is_recurring": False}
+                )
+                total_income += vi
+
+            expense_items = []
+            total_expenses = Decimal(0)
+            for item in recurring_items:
+                if not item["is_income"]:
+                    mc = item["monthly_cost"].quantize(Q)
+                    expense_items.append(
+                        {
+                            "label": item["label"],
+                            "amount": str(-mc),
+                            "is_recurring": True,
+                        }
+                    )
+                    total_expenses -= mc
+            for cat in sorted(variable_avgs):
+                avg = variable_avgs[cat]
+                if avg < 0:
+                    expense_items.append(
+                        {
+                            "label": cat,
+                            "amount": str(avg.quantize(Q)),
+                            "is_recurring": False,
+                        }
+                    )
+                    total_expenses += avg
+
+            net = total_income + total_expenses
+            cumulative_net += net
+            result.append(
+                {
+                    "month": forecast_month,
+                    "projected_income": str(total_income.quantize(Q)),
+                    "projected_expenses": str(total_expenses.quantize(Q)),
+                    "projected_net": str(net.quantize(Q)),
+                    "cumulative_net": str(cumulative_net.quantize(Q)),
+                    "income_items": income_items,
+                    "expense_items": expense_items,
+                }
+            )
+        return result

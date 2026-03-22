@@ -4111,3 +4111,52 @@ class TestSimplefinRoutes:
         assert len(accounts) == 1
         assert "sync_enabled" in accounts[0]
         assert accounts[0]["sync_enabled"] is True
+
+
+# ---------------------------------------------------------------------------
+# Forecast
+# ---------------------------------------------------------------------------
+
+
+class TestForecast:
+    async def test_forecast_returns_200(self, client):
+        r = await client.get("/forecast")
+        assert r.status_code == 200
+        data = r.json()
+        assert "current_month" in data
+        assert "cash_flow" in data
+
+    async def test_forecast_current_month_structure(self, client):
+        r = await client.get("/forecast")
+        assert r.status_code == 200
+        cm = r.json()["current_month"]
+        assert "month" in cm
+        assert "days_elapsed" in cm
+        assert "days_in_month" in cm
+        assert "categories" in cm
+        assert "total_projected" in cm
+
+    async def test_forecast_cash_flow_has_three_months(self, client):
+        r = await client.get("/forecast")
+        assert r.status_code == 200
+        assert len(r.json()["cash_flow"]) == 3
+
+    async def test_forecast_cash_flow_month_structure(self, client):
+        r = await client.get("/forecast")
+        assert r.status_code == 200
+        month = r.json()["cash_flow"][0]
+        for key in (
+            "month",
+            "projected_income",
+            "projected_expenses",
+            "projected_net",
+            "cumulative_net",
+            "income_items",
+            "expense_items",
+        ):
+            assert key in month
+
+    async def test_forecast_empty_categories_with_no_transactions(self, client):
+        r = await client.get("/forecast")
+        assert r.status_code == 200
+        assert r.json()["current_month"]["categories"] == []

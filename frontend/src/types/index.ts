@@ -492,6 +492,41 @@ export interface AlertsResponse {
   next_cursor: string | null;
 }
 
+export interface CategoryProjection {
+  category: string;
+  spent: string;
+  projected: string;
+  budget: string | null;
+  over_budget: boolean;
+}
+
+export interface ForecastLineItem {
+  label: string;
+  amount: string;
+  is_recurring: boolean;
+}
+
+export interface CashFlowMonth {
+  month: string;
+  projected_income: string;
+  projected_expenses: string;
+  projected_net: string;
+  cumulative_net: string;
+  income_items: ForecastLineItem[];
+  expense_items: ForecastLineItem[];
+}
+
+export interface ForecastResponse {
+  current_month: {
+    month: string;
+    days_elapsed: number;
+    days_in_month: number;
+    categories: CategoryProjection[];
+    total_projected: string;
+  };
+  cash_flow: CashFlowMonth[];
+}
+
 export interface OverviewData {
   transaction_count: number;
   income: string;

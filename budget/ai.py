@@ -154,7 +154,7 @@ Field rules:
 - merchant_website: Bare domain e.g. "netflix.com"; null if unknown.
 - actual_date: If the description contains a date in MM/DD format (e.g. "04/15" or "4/15"), \
   extract it as "MM/DD". Otherwise null. Used to correct posting delays on bank feeds.
-- card_number: Digits from "CARD XXXX NNNN" pattern; null if absent.
+- card_number: Last 4 digits from "CARD XXXX" or "CARDXXXX" patterns (e.g. "CARD 8943" or "CARD8943"); null if absent.
 - suggested_tags: 0–3 lowercase tags if clearly applicable: work-expense, tax-deductible, \
   reimbursable, home-office, travel, health, gift, subscription, cash. Empty array otherwise.
 - need_want: "need" (groceries, utilities, rent, healthcare, insurance, commuting, childcare, \

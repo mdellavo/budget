@@ -1516,3 +1516,113 @@ class TestAccountQueriesSimplefin:
         assert new_acct.id != existing.id
         assert new_acct.name == "My New Account"
         assert new_acct.simplefin_account_id == "sfin-xyz"
+
+
+# ---------------------------------------------------------------------------
+# ForecastQueries
+# ---------------------------------------------------------------------------
+
+
+class TestForecastQueries:
+    async def test_empty_database_returns_empty_projection(self, db_session):
+        from budget.query import ForecastQueries
+
+        fq = ForecastQueries(db_session, user_id=1)
+        result = await fq.get_current_month_projection()
+        assert result["categories"] == []
+        assert result["total_projected"] == "0.00"
+        assert result["days_elapsed"] >= 1
+        assert result["days_in_month"] >= 28
+
+    async def test_empty_database_returns_empty_cash_flow(self, db_session):
+        from budget.query import ForecastQueries
+
+        fq = ForecastQueries(db_session, user_id=1)
+        result = await fq.get_cash_flow_forecast()
+        assert len(result) == 3
+        for month in result:
+            assert month["projected_income"] == "0.00"
+            assert month["projected_expenses"] == "0.00"
+            assert month["projected_net"] == "0.00"
+
+    async def test_current_month_projection_linear_pace(
+        self, db_session, make_account, make_category
+    ):
+        from datetime import date
+        from decimal import Decimal
+
+        from budget.query import ForecastQueries
+
+        today = date.today()
+        month_str = today.strftime("%Y-%m")
+        acct = await make_account()
+        cat, sub = await make_category("Dining", "Restaurants")
+
+        from budget.models import Transaction
+
+        tx = Transaction(
+            user_id=1,
+            account_id=acct.id,
+            date=today,
+            description="Dinner",
+            amount=Decimal("-100.00"),
+            subcategory_id=sub.id,
+        )
+        db_session.add(tx)
+        await db_session.commit()
+
+        fq = ForecastQueries(db_session, user_id=1)
+        result = await fq.get_current_month_projection()
+        assert result["month"] == month_str
+        assert len(result["categories"]) == 1
+        row = result["categories"][0]
+        assert row["category"] == "Dining"
+        assert Decimal(row["spent"]) == Decimal("-100.00")
+        # Projected should be >= spent (month not yet over)
+        assert Decimal(row["projected"]) <= Decimal("-100.00")
+
+    async def test_over_budget_flag(self, db_session, make_account, make_category):
+        from datetime import date
+        from decimal import Decimal
+
+        from budget.models import Budget, Transaction
+        from budget.query import ForecastQueries
+
+        today = date.today()
+        acct = await make_account()
+        cat, sub = await make_category("Dining", "Restaurants")
+
+        # Add a transaction that will likely project over a very small budget
+        tx = Transaction(
+            user_id=1,
+            account_id=acct.id,
+            date=today,
+            description="Big Dinner",
+            amount=Decimal("-300.00"),
+            subcategory_id=sub.id,
+        )
+        db_session.add(tx)
+        budget = Budget(user_id=1, category_id=cat.id, amount_limit=Decimal("10.00"))
+        db_session.add(budget)
+        await db_session.commit()
+
+        fq = ForecastQueries(db_session, user_id=1)
+        result = await fq.get_current_month_projection()
+        row = next(r for r in result["categories"] if r["category"] == "Dining")
+        assert row["over_budget"] is True
+        assert row["budget"] == "-10.00"
+
+    async def test_cash_flow_forecast_has_three_months(self, db_session):
+        from budget.query import ForecastQueries
+
+        fq = ForecastQueries(db_session, user_id=1)
+        result = await fq.get_cash_flow_forecast()
+        assert len(result) == 3
+
+    async def test_month_offset_helper(self):
+        from budget.query import ForecastQueries
+
+        assert ForecastQueries._month_offset("2024-01", -1) == "2023-12"
+        assert ForecastQueries._month_offset("2024-01", 1) == "2024-02"
+        assert ForecastQueries._month_offset("2024-12", 1) == "2025-01"
+        assert ForecastQueries._month_offset("2024-03", -3) == "2023-12"

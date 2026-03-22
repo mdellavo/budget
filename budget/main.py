@@ -73,6 +73,7 @@ from .query import (
     CardHolderQueries,
     CategoryQueries,
     CsvImportQueries,
+    ForecastQueries,
     MerchantQueries,
     SimplefinQueries,
     TransactionQueries,
@@ -455,6 +456,17 @@ async def get_recurring(
 
     results.sort(key=lambda x: Decimal(x["monthly_cost"]), reverse=True)
     return {"items": results}
+
+
+@app.get("/forecast")
+async def get_forecast(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    fq = ForecastQueries(db, user_id=current_user.id)
+    current_month = await fq.get_current_month_projection()
+    cash_flow = await fq.get_cash_flow_forecast()
+    return {"current_month": current_month, "cash_flow": cash_flow}
 
 
 @app.get("/recurring/summary")

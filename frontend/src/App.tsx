@@ -27,6 +27,7 @@ import MixedCategoriesPage from "./pages/MixedCategoriesPage";
 import SimplefinPage from "./pages/SimplefinPage";
 import LowConfidencePage from "./pages/LowConfidencePage";
 import AlertsPage from "./pages/AlertsPage";
+import ForecastPage from "./pages/ForecastPage";
 
 export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -95,6 +96,7 @@ export default function App() {
                       <Route path="/simplefin" element={<SimplefinPage />} />
                       <Route path="/low-confidence" element={<LowConfidencePage />} />
                       <Route path="/alerts" element={<AlertsPage />} />
+                      <Route path="/forecast" element={<ForecastPage />} />
                       <Route path="/suspicious" element={<Navigate to="/alerts" replace />} />
                       <Route path="/debug" element={<DebugPage />} />
                       <Route path="/help" element={<HelpPage />} />
