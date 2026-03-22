@@ -72,21 +72,23 @@ export default function OverviewPage() {
     return null;
   })();
 
-  // Default to YTD on first load if no range is set.
-  useEffect(() => {
-    if (!searchParams.get("from") && !searchParams.get("to")) {
-      const year = new Date().getFullYear();
-      setSearchParams({ from: `${year}-01`, to: nowYYYYMM() }, { replace: true });
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   useEffect(() => {
     listMonths()
       .then((res) => setMonths(res.months))
       .catch(() => {});
   }, []);
 
+  const didInit = useRef(false);
+
   useEffect(() => {
+    // Skip the spurious first-render load with empty params.
+    // The MTD init effect below will call setSearchParams immediately,
+    // re-triggering this effect with the correct date range.
+    if (!didInit.current && !fromMonth && !toMonth) {
+      return;
+    }
+    didInit.current = true;
+
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     setError(null);
