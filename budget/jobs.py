@@ -759,6 +759,7 @@ async def _run_reenrichment_for_sync(sync_id: int, user_id: int | None = None) -
 
 def run_reenrichment_for_sync_job(sync_id: int, user_id: int | None = None) -> None:
     _setup_worker_logging()
+    logger.info("run_reenrichment_for_sync_job starting for sync_id=%d", sync_id)
     try:
         asyncio.run(_run_reenrichment_for_sync(sync_id, user_id))
     except Exception:
@@ -778,6 +779,7 @@ def run_enrichment_job(
     user_id: int | None = None,
 ) -> None:
     _setup_worker_logging()
+    logger.info("run_enrichment_job starting for csv_import_id=%d", csv_import_id)
     try:
         asyncio.run(
             _run_enrichment(
@@ -801,6 +803,7 @@ def run_enrichment_job(
 
 def run_reenrichment_job(csv_import_id: int, user_id: int | None = None) -> None:
     _setup_worker_logging()
+    logger.info("run_reenrichment_job starting for csv_import_id=%d", csv_import_id)
     try:
         asyncio.run(_run_reenrichment_for_import(csv_import_id, user_id))
     except Exception:
@@ -1403,6 +1406,11 @@ def run_simplefin_sync_job(
     sync_id: int, connection_id: int, user_id: int | None = None
 ) -> None:
     _setup_worker_logging()
+    logger.info(
+        "run_simplefin_sync_job starting for sync_id=%d connection_id=%d",
+        sync_id,
+        connection_id,
+    )
     try:
         asyncio.run(_run_simplefin_sync(sync_id, connection_id, user_id))
     except Exception:
