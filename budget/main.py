@@ -514,6 +514,55 @@ async def get_forecast(
     return {"current_month": current_month, "cash_flow": cash_flow}
 
 
+@app.get("/forecast/summary")
+async def get_forecast_summary(
+    force: bool = Query(False),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    today = date.today()
+    period_key = today.strftime("%Y-%m")
+
+    cache = AiSummaryCacheQueries(db, user_id=current_user.id)
+    if not force:
+        cached = await cache.get("forecast", period_key)
+        if cached is not None:
+            return cached
+
+    fq = ForecastQueries(db, user_id=current_user.id)
+    current_month, cash_flow = await asyncio.gather(
+        fq.get_current_month_projection(),
+        fq.get_cash_flow_forecast(),
+    )
+
+    report = {
+        "current_month": current_month,
+        "cash_flow": cash_flow,
+    }
+
+    date_from, date_to = _month_date_range(period_key)
+
+    try:
+        result, in_tok, out_tok = await asyncio.to_thread(
+            report_summarizer.summarize,
+            f"Forecast — {_format_month_label(period_key)}",
+            report,
+            date_from,
+            date_to,
+            "This summary is for the Spending Forecast. The user is looking at"
+            " projected end-of-month spending by category versus budget, and a"
+            " 3-month cash flow outlook. Flag any categories likely to exceed"
+            " budget and months with a projected negative net position.",
+        )
+    except Exception as e:
+        logger.exception("AI summarization failed")
+        raise HTTPException(status_code=502, detail=f"AI summarization failed: {e}")
+
+    await cache.set("forecast", period_key, result, in_tok, out_tok)
+    await db.commit()
+    return result
+
+
 @app.get("/recurring/summary")
 async def get_recurring_summary(
     date_from: date | None = Query(None),

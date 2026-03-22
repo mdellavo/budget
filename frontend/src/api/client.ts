@@ -411,6 +411,11 @@ export async function getBudgetSummary(month: string, force = false): Promise<Re
   return handleResponse<ReportSummary>(await fetch(url, { headers: authHeaders() }));
 }
 
+export async function getForecastSummary(force = false): Promise<ReportSummary> {
+  const url = force ? `${BASE}/forecast/summary?force=true` : `${BASE}/forecast/summary`;
+  return handleResponse<ReportSummary>(await fetch(url, { headers: authHeaders() }));
+}
+
 export async function getCategoriesSummary(
   params: { date_from?: string; date_to?: string } = {},
   force = false

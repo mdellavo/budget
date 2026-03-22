@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import HelpIcon from "../components/HelpIcon";
-import { getForecast } from "../api/client";
+import { getForecast, getForecastSummary } from "../api/client";
+import AiSummaryCard from "../components/AiSummaryCard";
 import { formatCurrency, amountColor } from "../lib/format";
 import type { CashFlowMonth, ForecastResponse } from "../types";
+import type { ReportSummary } from "../types";
 import type { Data, Layout, Config } from "plotly.js";
 
 declare const Plotly: {
@@ -72,6 +74,8 @@ export default function ForecastPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const chartRef = useRef<HTMLDivElement>(null);
+  const [summary, setSummary] = useState<ReportSummary | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
 
   useEffect(() => {
     getForecast()
@@ -79,6 +83,22 @@ export default function ForecastPage() {
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to load"))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    getForecastSummary()
+      .then(setSummary)
+      .catch(() => {})
+      .finally(() => setSummaryLoading(false));
+  }, []);
+
+  function handleRegenerateSummary() {
+    setSummary(null);
+    setSummaryLoading(true);
+    getForecastSummary(true)
+      .then(setSummary)
+      .catch(() => {})
+      .finally(() => setSummaryLoading(false));
+  }
 
   useEffect(() => {
     if (!data || !chartRef.current || data.cash_flow.length === 0) return;
@@ -132,6 +152,12 @@ export default function ForecastPage() {
         <h1 className="text-2xl font-bold text-gray-900">Forecast</h1>
         <HelpIcon section="forecast" />
       </div>
+
+      <AiSummaryCard
+        summary={summary}
+        loading={summaryLoading}
+        onRegenerate={handleRegenerateSummary}
+      />
 
       {loading && <div className="text-sm text-gray-500">Loading…</div>}
       {error && (

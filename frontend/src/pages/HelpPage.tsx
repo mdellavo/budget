@@ -1009,8 +1009,9 @@ export default function HelpPage() {
           <div className="prose prose-sm text-gray-600 space-y-2">
             <p>
               The <strong>Forecast</strong> page (Transactions → Forecast) projects your spending
-              and cash flow forward using your transaction history. No AI is involved — all
-              projections use pure arithmetic on your data.
+              and cash flow forward using your transaction history. An AI summary appears at the top
+              highlighting categories at risk of exceeding budget and months with a projected
+              negative cash flow. The projections themselves use pure arithmetic on your data.
             </p>
             <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">
               End-of-month projections

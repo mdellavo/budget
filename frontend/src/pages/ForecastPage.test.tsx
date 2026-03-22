@@ -173,4 +173,29 @@ describe("ForecastPage", () => {
     await screen.findByText("Next 3 months");
     expect(screen.getByText(/Cumulative net after 3 months/)).toBeInTheDocument();
   });
+
+  it("shows AI summary loading skeleton while summary is pending", () => {
+    server.use(
+      http.get("/api/forecast/summary", () => new Promise(() => {})),
+      http.get("/api/forecast", () => HttpResponse.json(FULL_FORECAST))
+    );
+    const { container } = renderPage();
+    expect(container.querySelector(".animate-pulse")).toBeInTheDocument();
+  });
+
+  it("renders AI summary when loaded", async () => {
+    server.use(
+      http.get("/api/forecast/summary", () =>
+        HttpResponse.json({
+          narrative: "Dining is on track to exceed budget this month.",
+          insights: ["Dining projected 24% over budget."],
+          recommendations: ["Cut back on dining this week."],
+        })
+      ),
+      http.get("/api/forecast", () => HttpResponse.json(FULL_FORECAST))
+    );
+    renderPage();
+    await screen.findByText("AI Summary");
+    expect(document.body.textContent).toContain("Dining is on track to exceed budget this month.");
+  });
 });
