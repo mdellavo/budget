@@ -1429,6 +1429,19 @@ async def _run_scheduled_simplefin_sync(
                 connection_id,
             )
             return
+        existing = await db.scalar(
+            select(SimplefinSync)
+            .where(SimplefinSync.connection_id == connection_id)
+            .where(SimplefinSync.status == "in-progress")
+            .limit(1)
+        )
+        if existing is not None:
+            logger.info(
+                "Scheduled sync skipped — sync_id=%d already in progress for connection_id=%d",
+                existing.id,
+                connection_id,
+            )
+            return
         sfq = SimplefinQueries(db, user_id=user_id)
         sync = await sfq.create_sync(connection_id, row_count=0)
         await db.commit()

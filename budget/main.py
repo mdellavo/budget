@@ -103,7 +103,7 @@ def _schedule_simplefin_sync(
     from datetime import timezone
 
     job = _scheduler.schedule(
-        scheduled_time=datetime.now(timezone.utc),
+        scheduled_time=datetime.now(timezone.utc) + timedelta(hours=interval_hours),
         func=run_scheduled_simplefin_sync_job,
         args=[connection_id, user_id],
         interval=interval_hours * 3600,
