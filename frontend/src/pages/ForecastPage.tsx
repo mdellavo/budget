@@ -3,7 +3,7 @@ import HelpIcon from "../components/HelpIcon";
 import { getForecast, getForecastSummary } from "../api/client";
 import AiSummaryCard from "../components/AiSummaryCard";
 import { formatCurrency, amountColor } from "../lib/format";
-import type { CashFlowMonth, ForecastResponse } from "../types";
+import type { CashFlowMonth, CategoryProjection, ForecastResponse } from "../types";
 import type { ReportSummary } from "../types";
 import type { Data, Layout, Config } from "plotly.js";
 
@@ -17,6 +17,72 @@ function monthLabel(yyyyMm: string): string {
     month: "short",
     year: "numeric",
   });
+}
+
+function CategoryRow({ row }: { row: CategoryProjection }) {
+  const [open, setOpen] = useState(false);
+  const displayProjected = row.is_fixed ? row.fixed_projected : row.variable_projected;
+  const diff =
+    row.budget !== null ? (parseFloat(row.projected) - parseFloat(row.budget)).toFixed(2) : null;
+  const hasBreakdown =
+    parseFloat(row.fixed_projected) !== 0 && parseFloat(row.variable_projected) !== 0;
+
+  return (
+    <>
+      <tr
+        className={`${row.over_budget ? "bg-red-50" : "hover:bg-gray-50"} ${hasBreakdown ? "cursor-pointer select-none" : ""}`}
+        onClick={() => hasBreakdown && setOpen((v) => !v)}
+      >
+        <td className="px-4 py-2 font-medium text-gray-800">
+          <div className="flex items-center gap-1">
+            {hasBreakdown && <span className="text-gray-400 text-xs">{open ? "▲" : "▼"}</span>}
+            {row.category}
+          </div>
+        </td>
+        <td className={`px-4 py-2 text-right font-mono ${amountColor(row.spent)}`}>
+          {formatCurrency(row.spent)}
+        </td>
+        <td
+          className={`px-4 py-2 text-right font-mono font-semibold ${amountColor(displayProjected)}`}
+        >
+          {formatCurrency(displayProjected)}
+        </td>
+        <td className="px-4 py-2 text-right font-mono text-gray-500">
+          {row.budget !== null ? formatCurrency(row.budget) : "—"}
+        </td>
+        <td className="px-4 py-2 text-right font-mono">
+          {diff !== null ? (
+            <span className={parseFloat(diff) > 0 ? "text-red-600" : "text-green-600"}>
+              {parseFloat(diff) > 0 ? "+" : ""}
+              {formatCurrency(diff)}
+            </span>
+          ) : (
+            <span className="text-gray-300">—</span>
+          )}
+        </td>
+      </tr>
+      {open && (
+        <tr className="bg-gray-50 border-t border-gray-100">
+          <td colSpan={5} className="px-6 py-2">
+            <div className="grid grid-cols-2 gap-4 text-xs">
+              <div className="flex justify-between">
+                <span className="text-gray-500">Fixed (recurring monthly)</span>
+                <span className={`font-mono ${amountColor(row.fixed_projected)}`}>
+                  {formatCurrency(row.fixed_projected)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">Variable (projected)</span>
+                <span className={`font-mono ${amountColor(row.variable_projected)}`}>
+                  {formatCurrency(row.variable_projected)}
+                </span>
+              </div>
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
+  );
 }
 
 function CashFlowDetail({ month }: { month: CashFlowMonth }) {
@@ -248,48 +314,6 @@ export default function ForecastPage() {
                   {(() => {
                     const fixedRows = cm.categories.filter((r) => r.is_fixed);
                     const variableRows = cm.categories.filter((r) => !r.is_fixed);
-                    const renderRow = (row: (typeof cm.categories)[0]) => {
-                      const displayProjected = row.is_fixed
-                        ? row.fixed_projected
-                        : row.variable_projected;
-                      const diff =
-                        row.budget !== null
-                          ? (parseFloat(row.projected) - parseFloat(row.budget)).toFixed(2)
-                          : null;
-                      return (
-                        <tr
-                          key={row.category}
-                          className={row.over_budget ? "bg-red-50" : "hover:bg-gray-50"}
-                        >
-                          <td className="px-4 py-2 font-medium text-gray-800">{row.category}</td>
-                          <td
-                            className={`px-4 py-2 text-right font-mono ${amountColor(row.spent)}`}
-                          >
-                            {formatCurrency(row.spent)}
-                          </td>
-                          <td
-                            className={`px-4 py-2 text-right font-mono font-semibold ${amountColor(displayProjected)}`}
-                          >
-                            {formatCurrency(displayProjected)}
-                          </td>
-                          <td className="px-4 py-2 text-right font-mono text-gray-500">
-                            {row.budget !== null ? formatCurrency(row.budget) : "—"}
-                          </td>
-                          <td className="px-4 py-2 text-right font-mono">
-                            {diff !== null ? (
-                              <span
-                                className={parseFloat(diff) > 0 ? "text-red-600" : "text-green-600"}
-                              >
-                                {parseFloat(diff) > 0 ? "+" : ""}
-                                {formatCurrency(diff)}
-                              </span>
-                            ) : (
-                              <span className="text-gray-300">—</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    };
                     return (
                       <>
                         {fixedRows.length > 0 && (
@@ -302,7 +326,9 @@ export default function ForecastPage() {
                                 Fixed
                               </td>
                             </tr>
-                            {fixedRows.map(renderRow)}
+                            {fixedRows.map((row) => (
+                              <CategoryRow key={row.category} row={row} />
+                            ))}
                           </>
                         )}
                         {variableRows.length > 0 && (
@@ -315,7 +341,9 @@ export default function ForecastPage() {
                                 Variable
                               </td>
                             </tr>
-                            {variableRows.map(renderRow)}
+                            {variableRows.map((row) => (
+                              <CategoryRow key={row.category} row={row} />
+                            ))}
                           </>
                         )}
                       </>

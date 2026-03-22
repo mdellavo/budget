@@ -132,6 +132,30 @@ describe("ForecastPage", () => {
     expect(screen.getByText("Groceries")).toBeInTheDocument();
   });
 
+  it("expands a mixed category row to show fixed and variable breakdown", async () => {
+    const user = userEvent.setup();
+    const mixedForecast = {
+      ...FULL_FORECAST,
+      current_month: {
+        ...FULL_FORECAST.current_month,
+        categories: [
+          {
+            ...FULL_FORECAST.current_month.categories[0],
+            fixed_projected: "-120.00",
+            variable_projected: "-66.00",
+          },
+          ...FULL_FORECAST.current_month.categories.slice(1),
+        ],
+      },
+    };
+    server.use(http.get("/api/forecast", () => HttpResponse.json(mixedForecast)));
+    renderPage();
+    await screen.findByText("Dining");
+    await user.click(screen.getByText("Dining").closest("tr")!);
+    expect(screen.getByText("Fixed (recurring monthly)")).toBeInTheDocument();
+    expect(screen.getByText("Variable (projected)")).toBeInTheDocument();
+  });
+
   it("shows projected totals in the table footer", async () => {
     server.use(http.get("/api/forecast", () => HttpResponse.json(FULL_FORECAST)));
     renderPage();
