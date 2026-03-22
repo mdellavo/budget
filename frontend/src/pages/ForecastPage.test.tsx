@@ -17,6 +17,9 @@ const FULL_FORECAST: ForecastResponse = {
         category: "Dining",
         spent: "-90.00",
         projected: "-186.00",
+        fixed_projected: "-186.00",
+        variable_projected: "0.00",
+        is_fixed: true,
         budget: "-150.00",
         over_budget: true,
       },
@@ -24,6 +27,9 @@ const FULL_FORECAST: ForecastResponse = {
         category: "Groceries",
         spent: "-60.00",
         projected: "-124.00",
+        fixed_projected: "0.00",
+        variable_projected: "-124.00",
+        is_fixed: false,
         budget: "-200.00",
         over_budget: false,
       },
@@ -112,6 +118,18 @@ describe("ForecastPage", () => {
     // Dining is over budget so it should appear in a red-highlighted row
     const row = screen.getByText("Dining").closest("tr");
     expect(row?.className).toContain("bg-red-50");
+  });
+
+  it("groups 'This month' table rows under Fixed and Variable sub-headers", async () => {
+    server.use(http.get("/api/forecast", () => HttpResponse.json(FULL_FORECAST)));
+    renderPage();
+    await screen.findByText("Dining");
+    // Sub-section headers
+    expect(screen.getByText("Fixed")).toBeInTheDocument();
+    expect(screen.getByText("Variable")).toBeInTheDocument();
+    // Dining (is_fixed=true) should be in the table; Groceries (is_fixed=false) should too
+    expect(screen.getByText("Dining")).toBeInTheDocument();
+    expect(screen.getByText("Groceries")).toBeInTheDocument();
   });
 
   it("shows projected totals in the table footer", async () => {

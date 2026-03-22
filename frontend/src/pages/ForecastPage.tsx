@@ -227,8 +227,8 @@ export default function ForecastPage() {
             </span>
           </h2>
           <p className="text-sm text-gray-500 mb-3">
-            Projected final spend by category based on current pace blended with your 3-month
-            average. Recurring items are included.
+            Fixed charges use their detected monthly cost. Variable expenses are projected from
+            current pace blended with 3-month average.
           </p>
           {cm.categories.length === 0 ? (
             <div className="text-sm text-gray-400 italic">No transaction data yet this month.</div>
@@ -245,43 +245,82 @@ export default function ForecastPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {cm.categories.map((row) => {
-                    const diff =
-                      row.budget !== null
-                        ? (parseFloat(row.projected) - parseFloat(row.budget)).toFixed(2)
-                        : null;
-                    return (
-                      <tr
-                        key={row.category}
-                        className={row.over_budget ? "bg-red-50" : "hover:bg-gray-50"}
-                      >
-                        <td className="px-4 py-2 font-medium text-gray-800">{row.category}</td>
-                        <td className={`px-4 py-2 text-right font-mono ${amountColor(row.spent)}`}>
-                          {formatCurrency(row.spent)}
-                        </td>
-                        <td
-                          className={`px-4 py-2 text-right font-mono font-semibold ${amountColor(row.projected)}`}
+                  {(() => {
+                    const fixedRows = cm.categories.filter((r) => r.is_fixed);
+                    const variableRows = cm.categories.filter((r) => !r.is_fixed);
+                    const renderRow = (row: (typeof cm.categories)[0]) => {
+                      const displayProjected = row.is_fixed
+                        ? row.fixed_projected
+                        : row.variable_projected;
+                      const diff =
+                        row.budget !== null
+                          ? (parseFloat(row.projected) - parseFloat(row.budget)).toFixed(2)
+                          : null;
+                      return (
+                        <tr
+                          key={row.category}
+                          className={row.over_budget ? "bg-red-50" : "hover:bg-gray-50"}
                         >
-                          {formatCurrency(row.projected)}
-                        </td>
-                        <td className="px-4 py-2 text-right font-mono text-gray-500">
-                          {row.budget !== null ? formatCurrency(row.budget) : "—"}
-                        </td>
-                        <td className="px-4 py-2 text-right font-mono">
-                          {diff !== null ? (
-                            <span
-                              className={parseFloat(diff) > 0 ? "text-red-600" : "text-green-600"}
-                            >
-                              {parseFloat(diff) > 0 ? "+" : ""}
-                              {formatCurrency(diff)}
-                            </span>
-                          ) : (
-                            <span className="text-gray-300">—</span>
-                          )}
-                        </td>
-                      </tr>
+                          <td className="px-4 py-2 font-medium text-gray-800">{row.category}</td>
+                          <td
+                            className={`px-4 py-2 text-right font-mono ${amountColor(row.spent)}`}
+                          >
+                            {formatCurrency(row.spent)}
+                          </td>
+                          <td
+                            className={`px-4 py-2 text-right font-mono font-semibold ${amountColor(displayProjected)}`}
+                          >
+                            {formatCurrency(displayProjected)}
+                          </td>
+                          <td className="px-4 py-2 text-right font-mono text-gray-500">
+                            {row.budget !== null ? formatCurrency(row.budget) : "—"}
+                          </td>
+                          <td className="px-4 py-2 text-right font-mono">
+                            {diff !== null ? (
+                              <span
+                                className={parseFloat(diff) > 0 ? "text-red-600" : "text-green-600"}
+                              >
+                                {parseFloat(diff) > 0 ? "+" : ""}
+                                {formatCurrency(diff)}
+                              </span>
+                            ) : (
+                              <span className="text-gray-300">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    };
+                    return (
+                      <>
+                        {fixedRows.length > 0 && (
+                          <>
+                            <tr className="bg-gray-50">
+                              <td
+                                colSpan={5}
+                                className="px-4 py-1 text-xs font-medium text-gray-400 uppercase tracking-wide"
+                              >
+                                Fixed
+                              </td>
+                            </tr>
+                            {fixedRows.map(renderRow)}
+                          </>
+                        )}
+                        {variableRows.length > 0 && (
+                          <>
+                            <tr className="bg-gray-50">
+                              <td
+                                colSpan={5}
+                                className="px-4 py-1 text-xs font-medium text-gray-400 uppercase tracking-wide"
+                              >
+                                Variable
+                              </td>
+                            </tr>
+                            {variableRows.map(renderRow)}
+                          </>
+                        )}
+                      </>
                     );
-                  })}
+                  })()}
                 </tbody>
                 <tfoot className="border-t-2 border-gray-300 bg-gray-50 font-semibold text-sm">
                   <tr>

@@ -1018,12 +1018,19 @@ export default function HelpPage() {
             </h3>
             <ul className="list-disc list-inside space-y-1">
               <li>
-                Shows the current month&rsquo;s projected final spend for each expense category.
+                Shows the current month&rsquo;s projected final spend per expense category, grouped
+                into <strong>Fixed</strong> and <strong>Variable</strong> sub-sections.
               </li>
               <li>
-                Projection = 70% linear pace (spent ÷ days elapsed × days in month) + 30% historical
-                average (last 3 completed months for that category). Falls back to pure linear when
-                fewer than 2 prior months of data exist.
+                <strong>Fixed</strong> categories contain recurring transactions (e.g. rent,
+                subscriptions). Their projected value is the 3-month historical average of recurring
+                spend — not an extrapolation — so a bill paid on day 1 doesn&rsquo;t get inflated
+                across the remaining days.
+              </li>
+              <li>
+                <strong>Variable</strong> categories use 70% current pace + 30% historical average
+                (non-recurring only), falling back to pure linear when fewer than 2 prior months
+                exist.
               </li>
               <li>
                 Categories with a budget set show the limit and an over/under column. Rows that

@@ -501,6 +501,9 @@ export interface CategoryProjection {
   category: string;
   spent: string;
   projected: string;
+  fixed_projected: string;
+  variable_projected: string;
+  is_fixed: boolean;
   budget: string | null;
   over_budget: boolean;
 }
