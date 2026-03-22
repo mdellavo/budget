@@ -600,6 +600,9 @@ async def get_recurring_summary(
             report,
             str(date_from) if date_from else None,
             str(date_to) if date_to else None,
+            "This summary is for the Recurring Charges report. The user is reviewing"
+            " subscriptions and regular payments to spot unnecessary charges, price"
+            " increases, or services they no longer use.",
         )
     except Exception as e:
         logger.exception("AI summarization failed")
@@ -705,6 +708,9 @@ async def get_monthly_summary(
             report,
             date_from,
             date_to,
+            "This summary is for the Monthly Spending Report. The user is reviewing"
+            " where their money went this month, how categories compare to their"
+            " budget, and what changed versus last month.",
         )
     except Exception as e:
         logger.exception("AI summarization failed")
@@ -809,6 +815,9 @@ async def get_yearly_summary(
             report,
             f"{year}-01-01",
             f"{year}-12-31",
+            "This summary is for the Yearly Financial Summary. The user is looking at"
+            " annual spending patterns, year-over-year trends across categories, and"
+            " overall financial progress for the year.",
         )
     except Exception as e:
         logger.exception("AI summarization failed")
@@ -901,6 +910,9 @@ async def get_overview_summary(
             report,
             date_from,
             date_to,
+            "This summary is for the Overview dashboard. The user wants a high-level"
+            " picture of their overall financial health — total income, spending, and"
+            " net position — across the selected date range.",
         )
     except Exception as e:
         logger.exception("AI summarization failed")
@@ -1080,6 +1092,9 @@ async def get_trends_summary(
             report,
             date_from,
             date_to,
+            "This summary is for the Spending Trends report. The user is analyzing"
+            " how spending across categories has shifted over time — identifying"
+            " growth, reductions, or seasonal patterns.",
         )
     except Exception as e:
         logger.exception("AI summarization failed")
@@ -1309,6 +1324,9 @@ async def get_categories_summary(
             report,
             date_from,
             date_to,
+            "This summary is for the Category Breakdown report. The user is analyzing"
+            " spending by category and subcategory to understand which areas drive"
+            " their expenses.",
         )
     except Exception as e:
         logger.exception("AI summarization failed")
@@ -2735,6 +2753,9 @@ async def get_budget_summary(
             report,
             budget_date_from,
             budget_date_to,
+            "This summary is for the Budget Performance report. The user is reviewing"
+            " how actual spending compares to their set budget limits, and wants"
+            " guidance on which categories to watch or adjust.",
         )
     except Exception as e:
         logger.exception("AI summarization failed")

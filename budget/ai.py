@@ -569,16 +569,22 @@ class ReportSummarizer:
         report_data: dict,
         date_from: str | None = None,
         date_to: str | None = None,
+        page_context: str | None = None,
     ) -> tuple[dict, int, int]:
         """
         period_label: human-readable string e.g. "February 2026" or "2025"
         report_data:  the full monthly/yearly report dict (summary + category_breakdown)
         date_from/date_to: YYYY-MM-DD strings; when provided, Claude is instructed to
             embed markdown links so the frontend can render them as clickable navigation.
+        page_context: optional sentence(s) describing which page/report this summary is
+            for, so Claude can tailor its narrative and recommendations accordingly.
         Returns: ({ narrative, insights, recommendations }, input_tokens, output_tokens)
         """
         client = anthropic.Anthropic()
-        user_content = (
+        user_content = ""
+        if page_context:
+            user_content += f"{page_context}\n\n"
+        user_content += (
             f"Period: {period_label}\n\n"
             f"Financial data:\n{json.dumps(report_data, indent=2)}"
         )
