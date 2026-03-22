@@ -180,6 +180,19 @@ export default function SimplefinPage() {
   }
 
   async function handleSync() {
+    if (connection?.last_synced_at) {
+      const lastSynced = new Date(
+        connection.last_synced_at.endsWith("Z")
+          ? connection.last_synced_at
+          : connection.last_synced_at + "Z"
+      );
+      const hoursSince = (Date.now() - lastSynced.getTime()) / (1000 * 60 * 60);
+      if (hoursSince < 4) {
+        const mins = Math.round(hoursSince * 60);
+        if (!confirm(`Last sync was ${mins} minute${mins === 1 ? "" : "s"} ago. Sync again?`))
+          return;
+      }
+    }
     setSyncing(true);
     setSyncProgress(null);
     try {

@@ -372,4 +372,99 @@ describe("SimplefinPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Minimum interval is 6 hours");
   });
+
+  it("shows confirm dialog when syncing within 4 hours of last sync", async () => {
+    const recentSync = new Date(Date.now() - 30 * 60 * 1000).toISOString(); // 30 min ago
+    server.use(
+      http.get("/api/simplefin/connection", () =>
+        HttpResponse.json({
+          connected: true,
+          created_at: "2026-03-01T10:00:00",
+          last_synced_at: recentSync,
+        })
+      )
+    );
+    let syncCalled = false;
+    server.use(
+      http.post("/api/simplefin/sync", () => {
+        syncCalled = true;
+        return HttpResponse.json({ sync_id: 1, status: "processing" });
+      })
+    );
+
+    vi.stubGlobal("confirm", () => false);
+    renderPage();
+    await screen.findByRole("button", { name: "Sync Now" });
+    await userEvent.click(screen.getByRole("button", { name: "Sync Now" }));
+    await waitFor(() => expect(syncCalled).toBe(false));
+    vi.unstubAllGlobals();
+  });
+
+  it("proceeds with sync when user confirms the dialog", async () => {
+    const recentSync = new Date(Date.now() - 30 * 60 * 1000).toISOString(); // 30 min ago
+    server.use(
+      http.get("/api/simplefin/connection", () =>
+        HttpResponse.json({
+          connected: true,
+          created_at: "2026-03-01T10:00:00",
+          last_synced_at: recentSync,
+        })
+      ),
+      http.post("/api/simplefin/sync", () =>
+        HttpResponse.json({ sync_id: 99, status: "processing" })
+      ),
+      http.get("/api/simplefin/sync/:id/progress", () =>
+        HttpResponse.json({
+          sync_id: 99,
+          row_count: 0,
+          enriched_rows: 0,
+          skipped_duplicates: 0,
+          status: "in-progress",
+          complete: false,
+        })
+      )
+    );
+
+    vi.stubGlobal("confirm", () => true);
+    renderPage();
+    await screen.findByRole("button", { name: "Sync Now" });
+    await userEvent.click(screen.getByRole("button", { name: "Sync Now" }));
+    await screen.findByText("Sync Progress");
+    vi.unstubAllGlobals();
+  });
+
+  it("skips confirm dialog when last sync was more than 4 hours ago", async () => {
+    const oldSync = new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString(); // 5 hours ago
+    server.use(
+      http.get("/api/simplefin/connection", () =>
+        HttpResponse.json({
+          connected: true,
+          created_at: "2026-03-01T10:00:00",
+          last_synced_at: oldSync,
+        })
+      ),
+      http.post("/api/simplefin/sync", () =>
+        HttpResponse.json({ sync_id: 55, status: "processing" })
+      ),
+      http.get("/api/simplefin/sync/:id/progress", () =>
+        HttpResponse.json({
+          sync_id: 55,
+          row_count: 0,
+          enriched_rows: 0,
+          skipped_duplicates: 0,
+          status: "in-progress",
+          complete: false,
+        })
+      )
+    );
+
+    const confirmSpy = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirmSpy);
+    renderPage();
+    await screen.findByRole("button", { name: "Sync Now" });
+    await userEvent.click(screen.getByRole("button", { name: "Sync Now" }));
+    await screen.findByText("Sync Progress");
+    expect(confirmSpy).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
 });
