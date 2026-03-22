@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { formatDate } from "../lib/format";
 import { Link } from "react-router-dom";
 import { listAccounts, updateAccount, deleteAccount } from "../api/client";
 import HelpIcon from "../components/HelpIcon";
@@ -91,9 +92,7 @@ function ViewDetailsModal({
             </div>
             <div className="flex justify-between">
               <dt className="text-gray-500">Created</dt>
-              <dd className="text-gray-800">
-                {new Date(account.created_at).toLocaleDateString("en-US")}
-              </dd>
+              <dd className="text-gray-800">{formatDate(account.created_at)}</dd>
             </div>
             <div className="flex justify-between">
               <dt className="text-gray-500">Transactions</dt>
@@ -232,9 +231,7 @@ function EditModal({
         <dl className="space-y-2 text-sm mb-4">
           <div className="flex justify-between">
             <dt className="text-gray-500">Created</dt>
-            <dd className="text-gray-800">
-              {new Date(account.created_at).toLocaleDateString("en-US")}
-            </dd>
+            <dd className="text-gray-800">{formatDate(account.created_at)}</dd>
           </div>
           <div className="flex justify-between">
             <dt className="text-gray-500">Transactions</dt>
@@ -596,7 +593,7 @@ export default function AccountsPage() {
                       {row.account_type ?? <span className="text-gray-300">—</span>}
                     </td>
                     <td className="px-4 py-2 text-gray-600 tabular-nums">
-                      {new Date(row.created_at).toLocaleDateString("en-US")}
+                      {formatDate(row.created_at)}
                     </td>
                     <td className="px-4 py-2 text-right text-gray-600 tabular-nums">
                       {row.transaction_count}

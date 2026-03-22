@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getImportDetails } from "../api/client";
 import HelpIcon from "../components/HelpIcon";
-import { formatCurrency } from "../lib/format";
+import { formatCurrency, formatDateTime } from "../lib/format";
 import type { ImportDetail } from "../types";
 import type { Data, Layout, Config } from "plotly.js";
 
@@ -130,7 +130,7 @@ export default function ImportDetailPage() {
           </div>
           {data.account_name && <p className="text-sm text-gray-500 mt-0.5">{data.account_name}</p>}
           <p className="text-xs text-gray-400 mt-0.5">
-            Imported {new Date(data.imported_at).toLocaleString()}
+            Imported {formatDateTime(data.imported_at)}
           </p>
         </div>
         <StatusBadge status={data.status} />

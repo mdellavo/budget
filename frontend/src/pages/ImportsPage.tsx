@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { formatDateTime } from "../lib/format";
 import { Link } from "react-router-dom";
 import HelpIcon from "../components/HelpIcon";
 import {
@@ -591,7 +592,7 @@ export default function ImportsPage() {
                     {row.account ?? <span className="text-gray-300">—</span>}
                   </td>
                   <td className="px-4 py-2 text-gray-600 tabular-nums whitespace-nowrap">
-                    {new Date(row.imported_at).toLocaleString()}
+                    {formatDateTime(row.imported_at)}
                   </td>
                   <td className="px-4 py-2 text-right text-gray-600 tabular-nums">
                     {row.row_count}

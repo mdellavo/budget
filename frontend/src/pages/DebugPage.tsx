@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { formatDate, formatDateTime } from "../lib/format";
 import { getAiSummaryDebug, getEnrichmentDebug } from "../api/client";
 import HelpIcon from "../components/HelpIcon";
 import type {
@@ -111,9 +112,7 @@ function ImportRow({ imp }: { imp: ImportBatchSummary }) {
           <span className="mr-2 text-gray-400">{expanded ? "▾" : "▸"}</span>
           {imp.filename}
         </td>
-        <td className="px-4 py-3 text-gray-600 text-sm">
-          {new Date(imp.imported_at).toLocaleDateString()}
-        </td>
+        <td className="px-4 py-3 text-gray-600 text-sm">{formatDate(imp.imported_at)}</td>
         <td className="px-4 py-3 text-center">
           <span
             className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${
@@ -150,7 +149,7 @@ function ImportRow({ imp }: { imp: ImportBatchSummary }) {
 function SimplefinSyncRow({ sync }: { sync: SimplefinSyncBatchSummary }) {
   const [expanded, setExpanded] = useState(false);
   const cost = calcCost(sync.total_input_tokens, sync.total_output_tokens);
-  const label = new Date(sync.synced_at).toLocaleString();
+  const label = formatDateTime(sync.synced_at);
 
   return (
     <>
@@ -162,9 +161,7 @@ function SimplefinSyncRow({ sync }: { sync: SimplefinSyncBatchSummary }) {
           <span className="mr-2 text-gray-400">{expanded ? "▾" : "▸"}</span>
           {label}
         </td>
-        <td className="px-4 py-3 text-gray-600 text-sm">
-          {new Date(sync.synced_at).toLocaleDateString()}
-        </td>
+        <td className="px-4 py-3 text-gray-600 text-sm">{formatDate(sync.synced_at)}</td>
         <td className="px-4 py-3 text-center">
           <span
             className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${

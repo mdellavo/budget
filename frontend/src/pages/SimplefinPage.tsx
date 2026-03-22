@@ -14,6 +14,7 @@ import {
   triggerSimplefinSync,
   updateSimplefinConnection,
 } from "../api/client";
+import { formatDateTime } from "../lib/format";
 import type {
   SimplefinAccount,
   SimplefinConnectionStatus,
@@ -33,10 +34,6 @@ function StatusBadge({ status }: { status: string }) {
       {status}
     </span>
   );
-}
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleString();
 }
 
 export default function SimplefinPage() {
@@ -331,7 +328,7 @@ export default function SimplefinPage() {
                 </div>
                 {connection.last_synced_at && (
                   <p className="text-xs text-gray-500">
-                    Last synced: {formatDate(connection.last_synced_at)}
+                    Last synced: {formatDateTime(connection.last_synced_at)}
                   </p>
                 )}
                 {!connection.last_synced_at && (
@@ -363,7 +360,7 @@ export default function SimplefinPage() {
                     <>
                       {connection.next_run_at && (
                         <p className="text-xs text-gray-500">
-                          Next scheduled sync: {formatDate(connection.next_run_at)}
+                          Next scheduled sync: {formatDateTime(connection.next_run_at)}
                         </p>
                       )}
                       <div className="flex items-center gap-2">
@@ -526,7 +523,7 @@ export default function SimplefinPage() {
               <tbody className="divide-y divide-gray-100">
                 {syncs.map((s) => (
                   <tr key={s.id}>
-                    <td className="px-4 py-3 text-gray-700">{formatDate(s.synced_at)}</td>
+                    <td className="px-4 py-3 text-gray-700">{formatDateTime(s.synced_at)}</td>
                     <td className="px-4 py-3">
                       <StatusBadge status={s.status} />
                     </td>
