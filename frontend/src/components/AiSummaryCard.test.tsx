@@ -68,6 +68,32 @@ describe("AiSummaryCard", () => {
     expect(onRegenerate).toHaveBeenCalledTimes(1);
   });
 
+  it("collapses content when AI Summary header is clicked", async () => {
+    const user = userEvent.setup();
+    render(<AiSummaryCard summary={SUMMARY} loading={false} onRegenerate={vi.fn()} />);
+    expect(screen.getByText("Key Insights")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /AI Summary/i }));
+    expect(screen.queryByText("Key Insights")).not.toBeInTheDocument();
+  });
+
+  it("re-expands content when AI Summary header is clicked again", async () => {
+    const user = userEvent.setup();
+    render(<AiSummaryCard summary={SUMMARY} loading={false} onRegenerate={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: /AI Summary/i }));
+    expect(screen.queryByText("Key Insights")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /AI Summary/i }));
+    expect(screen.getByText("Key Insights")).toBeInTheDocument();
+  });
+
+  it("AI Summary button has aria-expanded reflecting state", async () => {
+    const user = userEvent.setup();
+    render(<AiSummaryCard summary={SUMMARY} loading={false} onRegenerate={vi.fn()} />);
+    const btn = screen.getByRole("button", { name: /AI Summary/i });
+    expect(btn).toHaveAttribute("aria-expanded", "true");
+    await user.click(btn);
+    expect(btn).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("applies className prop to the card container", () => {
     const { container } = render(
       <AiSummaryCard summary={null} loading={false} onRegenerate={vi.fn()} className="mt-6" />
