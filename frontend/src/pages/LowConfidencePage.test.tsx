@@ -325,6 +325,32 @@ describe("LowConfidencePage", () => {
     });
   });
 
+  it("dismiss button hides transaction and calls PATCH with low_confidence_override", async () => {
+    const user = userEvent.setup();
+    const tx = makeTx({ id: 7 });
+    let patchBody: unknown = null;
+    server.use(
+      http.get("/api/transactions", () =>
+        HttpResponse.json({
+          items: [tx],
+          has_more: false,
+          next_cursor: null,
+          total_count: 1,
+          total_amount: "-42.00",
+        })
+      ),
+      http.patch("/api/transactions/:id", async ({ request }) => {
+        patchBody = await request.json();
+        return HttpResponse.json({ ...tx, low_confidence_override: true });
+      })
+    );
+    renderPage();
+    await screen.findByText("Mystery Purchase");
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(screen.queryByText("Mystery Purchase")).not.toBeInTheDocument());
+    expect(patchBody).toMatchObject({ low_confidence_override: true });
+  });
+
   it("calls re-enrich API and removes resolved rows", async () => {
     const user = userEvent.setup();
     const tx = makeTx({ id: 1, confidence_score: 30 });

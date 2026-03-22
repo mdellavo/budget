@@ -530,6 +530,7 @@ export interface TransactionUpdateBody {
   tags?: string[];
   is_excluded?: boolean;
   suspicious_override?: boolean;
+  low_confidence_override?: boolean;
   linked_transaction_id?: number | null;
   clear_linked_transaction?: boolean;
 }

@@ -55,6 +55,7 @@ export interface TransactionItem {
   suspicious_score: number | null;
   suspicious_reason: string | null;
   suspicious_override?: boolean;
+  low_confidence_override?: boolean;
   is_pending: boolean;
   simplefin_raw_json: string | null;
   alerts?: TransactionAlertItem[];

@@ -1619,6 +1619,9 @@ class TransactionQueries:
         if low_confidence:
             conditions.append(Transaction.confidence_score.isnot(None))
             conditions.append(Transaction.confidence_score < 60)
+            conditions.append(
+                Transaction.low_confidence_override == False  # noqa: E712
+            )
         if suspicious:
             conditions.append(Transaction.suspicious_score.isnot(None))
             conditions.append(Transaction.suspicious_score >= 50)

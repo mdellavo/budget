@@ -1832,6 +1832,7 @@ class TransactionUpdate(BaseModel):
     tags: list[str] = []
     is_excluded: bool | None = None
     suspicious_override: bool | None = None
+    low_confidence_override: bool | None = None
     linked_transaction_id: int | None = None  # sentinel: missing = not updated
     clear_linked_transaction: bool = False  # True = explicitly unlink
 
@@ -1854,6 +1855,8 @@ async def update_transaction(
         tx.is_excluded = body.is_excluded
     if body.suspicious_override is not None:
         tx.suspicious_override = body.suspicious_override
+    if body.low_confidence_override is not None:
+        tx.low_confidence_override = body.low_confidence_override
 
     # Merchant
     if body.merchant_name and body.merchant_name.strip():
@@ -1969,6 +1972,7 @@ def _serialize_tx(tx: Transaction, alerts: list | None = None) -> dict:
         "suspicious_score": tx.suspicious_score,
         "suspicious_reason": tx.suspicious_reason,
         "suspicious_override": tx.suspicious_override,
+        "low_confidence_override": tx.low_confidence_override,
         "is_pending": tx.is_pending,
         "simplefin_raw_json": tx.simplefin_raw_json,
         "alerts": [

@@ -269,6 +269,9 @@ class Transaction(Base):
     suspicious_override: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="0"
     )
+    low_confidence_override: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0"
+    )
     is_pending: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     simplefin_raw_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)

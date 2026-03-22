@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { listTransactions, reEnrichTransactions } from "../api/client";
+import { listTransactions, reEnrichTransactions, updateTransaction } from "../api/client";
 import HelpIcon from "../components/HelpIcon";
 import { formatCurrency, amountColor } from "../lib/format";
 import type { TransactionItem } from "../types";
@@ -35,10 +35,12 @@ export default function LowConfidencePage() {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [enriching, setEnriching] = useState(false);
+  const [dismissed, setDismissed] = useState<Set<number>>(new Set());
   const [viewingTx, setViewingTx] = useState<TransactionItem | null>(null);
   const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
 
   const allRows = pages.flat();
+  const visibleRows = allRows.filter((tx) => !dismissed.has(tx.id));
 
   useEffect(() => {
     setLoading(true);
@@ -119,7 +121,7 @@ export default function LowConfidencePage() {
   }
 
   function toggleAll(checked: boolean) {
-    setSelected(checked ? new Set(allRows.map((t) => t.id)) : new Set());
+    setSelected(checked ? new Set(visibleRows.map((t) => t.id)) : new Set());
   }
 
   async function handleReEnrich() {
@@ -142,8 +144,20 @@ export default function LowConfidencePage() {
     }
   }
 
+  async function handleDismiss(tx: TransactionItem) {
+    setDismissed((prev) => new Set(prev).add(tx.id));
+    await updateTransaction(tx.id, {
+      description: tx.description,
+      merchant_name: tx.merchant ?? null,
+      category: tx.category ?? null,
+      subcategory: tx.subcategory ?? null,
+      notes: tx.notes ?? null,
+      low_confidence_override: true,
+    });
+  }
+
   const filtersActive = Object.values(activeFilters).some(Boolean);
-  const allSelected = allRows.length > 0 && allRows.every((t) => selected.has(t.id));
+  const allSelected = visibleRows.length > 0 && visibleRows.every((t) => selected.has(t.id));
 
   return (
     <div className="p-4 md:p-6 max-w-6xl mx-auto">
@@ -271,7 +285,7 @@ export default function LowConfidencePage() {
         </div>
       )}
 
-      {!loading && !error && allRows.length === 0 && (
+      {!loading && !error && visibleRows.length === 0 && (
         <div className="text-center py-16 text-gray-400">
           <div className="text-4xl mb-3">✓</div>
           <div className="text-sm font-medium">
@@ -280,7 +294,7 @@ export default function LowConfidencePage() {
         </div>
       )}
 
-      {allRows.length > 0 && (
+      {visibleRows.length > 0 && (
         <>
           <div className="mb-3 flex items-center gap-3">
             <input
@@ -305,7 +319,7 @@ export default function LowConfidencePage() {
             )}
           </div>
           <ul className="divide-y divide-gray-100 bg-white rounded-lg border border-gray-200 shadow-sm">
-            {allRows.map((tx) => (
+            {visibleRows.map((tx) => (
               <li
                 key={tx.id}
                 className={`px-4 py-3 flex gap-3 cursor-pointer hover:bg-gray-50 ${selected.has(tx.id) ? "bg-indigo-50" : ""}`}
@@ -360,6 +374,14 @@ export default function LowConfidencePage() {
                       Raw: {tx.raw_description}
                     </div>
                   )}
+                  <div className="mt-1" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      onClick={() => handleDismiss(tx)}
+                      className="text-xs text-gray-400 hover:text-gray-600 underline"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
                 </div>
               </li>
             ))}
@@ -374,7 +396,7 @@ export default function LowConfidencePage() {
               >
                 {loadingMore
                   ? "Loading…"
-                  : `Load more (showing ${allRows.length} of ${totalCount})`}
+                  : `Load more (showing ${visibleRows.length} of ${totalCount})`}
               </button>
             </div>
           )}
