@@ -169,6 +169,13 @@ export function EditTransactionModal({ tx, onClose, onSaved }: EditTransactionMo
   function setField(key: keyof typeof form, value: string) {
     if (key === "category") {
       setForm((prev) => ({ ...prev, category: value, subcategory: "" }));
+    } else if (key === "subcategory") {
+      const match = allCategoryRows.find((r) => r.subcategory === value);
+      setForm((prev) => ({
+        ...prev,
+        subcategory: value,
+        ...(match ? { category: match.category } : {}),
+      }));
     } else {
       setForm((prev) => ({ ...prev, [key]: value }));
     }
