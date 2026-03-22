@@ -1036,16 +1036,19 @@ export default function HelpPage() {
             <ul className="list-disc list-inside space-y-1">
               <li>
                 Projects income and expenses for each of the next 3 calendar months using a bar
-                chart plus collapsible detail rows.
+                chart plus collapsible detail rows. Each row header shows a{" "}
+                <strong>fixed · variable</strong> expense breakdown at a glance.
               </li>
               <li>
                 <strong>Fixed (recurring)</strong> items are detected from your transaction history
                 and projected at their computed monthly cost. Income sources (payroll etc.) and
-                expense commitments (rent, subscriptions etc.) are listed separately.
+                expense commitments (rent, subscriptions etc.) appear under a <strong>Fixed</strong>{" "}
+                sub-section when you expand a month row.
               </li>
               <li>
                 <strong>Variable</strong> items use a 3-month trailing average per expense category,
-                with recurring transactions excluded to avoid double-counting.
+                with recurring transactions excluded to avoid double-counting. They appear under a{" "}
+                <strong>Variable</strong> sub-section in the expanded view.
               </li>
               <li>The cumulative net after all 3 months is shown below the chart.</li>
             </ul>

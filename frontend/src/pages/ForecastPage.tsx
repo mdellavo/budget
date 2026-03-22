@@ -22,6 +22,15 @@ function monthLabel(yyyyMm: string): string {
 function CashFlowDetail({ month }: { month: CashFlowMonth }) {
   const [open, setOpen] = useState(false);
   const net = parseFloat(month.projected_net);
+
+  const fixedExpenses = month.expense_items.filter((i) => i.is_recurring);
+  const variableExpenses = month.expense_items.filter((i) => !i.is_recurring);
+  const fixedExpTotal = fixedExpenses.reduce((s, i) => s + parseFloat(i.amount), 0);
+  const variableExpTotal = variableExpenses.reduce((s, i) => s + parseFloat(i.amount), 0);
+
+  const regularIncome = month.income_items.filter((i) => i.is_recurring);
+  const otherIncome = month.income_items.filter((i) => !i.is_recurring);
+
   return (
     <div className="border border-gray-200 rounded-md overflow-hidden">
       <button
@@ -29,39 +38,81 @@ function CashFlowDetail({ month }: { month: CashFlowMonth }) {
         onClick={() => setOpen((v) => !v)}
       >
         <span>{monthLabel(month.month)}</span>
-        <div className="flex items-center gap-4">
-          <span className="text-green-700">+{formatCurrency(month.projected_income)}</span>
-          <span className="text-red-600">{formatCurrency(month.projected_expenses)}</span>
-          <span className={`font-semibold ${net >= 0 ? "text-green-700" : "text-red-600"}`}>
-            {net >= 0 ? "+" : ""}
-            {formatCurrency(month.projected_net)}
-          </span>
-          <span className="text-gray-400 text-xs">{open ? "▲" : "▼"}</span>
+        <div className="flex flex-col items-end gap-0.5">
+          <div className="flex items-center gap-4">
+            <span className="text-green-700">+{formatCurrency(month.projected_income)}</span>
+            <span className="text-red-600">{formatCurrency(month.projected_expenses)}</span>
+            <span className={`font-semibold ${net >= 0 ? "text-green-700" : "text-red-600"}`}>
+              {net >= 0 ? "+" : ""}
+              {formatCurrency(month.projected_net)}
+            </span>
+            <span className="text-gray-400 text-xs">{open ? "▲" : "▼"}</span>
+          </div>
+          <div className="text-xs text-gray-400 font-normal">
+            {formatCurrency(String(fixedExpTotal))} fixed ·{" "}
+            {formatCurrency(String(variableExpTotal))} variable
+          </div>
         </div>
       </button>
       {open && (
         <div className="border-t border-gray-100 bg-gray-50 px-4 py-3 grid grid-cols-2 gap-4 text-xs">
           <div>
             <div className="font-semibold text-gray-700 mb-1">Income</div>
-            {month.income_items.map((item, i) => (
-              <div key={i} className="flex justify-between py-0.5">
-                <span className={`text-gray-600 ${item.is_recurring ? "" : "italic"}`}>
-                  {item.label}
-                </span>
-                <span className="text-green-700 font-mono">+{formatCurrency(item.amount)}</span>
-              </div>
-            ))}
+            {regularIncome.length > 0 && (
+              <>
+                <div className="text-xs font-medium text-gray-400 uppercase tracking-wide mt-1 mb-0.5">
+                  Regular
+                </div>
+                {regularIncome.map((item, i) => (
+                  <div key={i} className="flex justify-between py-0.5">
+                    <span className="text-gray-600">{item.label}</span>
+                    <span className="text-green-700 font-mono">+{formatCurrency(item.amount)}</span>
+                  </div>
+                ))}
+              </>
+            )}
+            {otherIncome.length > 0 && (
+              <>
+                <div className="text-xs font-medium text-gray-400 uppercase tracking-wide mt-2 mb-0.5">
+                  Other
+                </div>
+                {otherIncome.map((item, i) => (
+                  <div key={i} className="flex justify-between py-0.5">
+                    <span className="text-gray-600">{item.label}</span>
+                    <span className="text-green-700 font-mono">+{formatCurrency(item.amount)}</span>
+                  </div>
+                ))}
+              </>
+            )}
           </div>
           <div>
             <div className="font-semibold text-gray-700 mb-1">Expenses</div>
-            {month.expense_items.map((item, i) => (
-              <div key={i} className="flex justify-between py-0.5">
-                <span className={`text-gray-600 ${item.is_recurring ? "" : "italic"}`}>
-                  {item.label}
-                </span>
-                <span className="text-red-600 font-mono">{formatCurrency(item.amount)}</span>
-              </div>
-            ))}
+            {fixedExpenses.length > 0 && (
+              <>
+                <div className="text-xs font-medium text-gray-400 uppercase tracking-wide mt-1 mb-0.5">
+                  Fixed
+                </div>
+                {fixedExpenses.map((item, i) => (
+                  <div key={i} className="flex justify-between py-0.5">
+                    <span className="text-gray-600">{item.label}</span>
+                    <span className="text-red-600 font-mono">{formatCurrency(item.amount)}</span>
+                  </div>
+                ))}
+              </>
+            )}
+            {variableExpenses.length > 0 && (
+              <>
+                <div className="text-xs font-medium text-gray-400 uppercase tracking-wide mt-2 mb-0.5">
+                  Variable
+                </div>
+                {variableExpenses.map((item, i) => (
+                  <div key={i} className="flex justify-between py-0.5">
+                    <span className="text-gray-600">{item.label}</span>
+                    <span className="text-red-600 font-mono">{formatCurrency(item.amount)}</span>
+                  </div>
+                ))}
+              </>
+            )}
           </div>
         </div>
       )}

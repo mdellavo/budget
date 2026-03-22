@@ -154,7 +154,7 @@ describe("ForecastPage", () => {
     expect(monthButtons).toHaveLength(3);
   });
 
-  it("expands an accordion row to show income and expense items", async () => {
+  it("expands an accordion row to show income and expense items grouped by Fixed/Variable", async () => {
     const user = userEvent.setup();
     server.use(http.get("/api/forecast", () => HttpResponse.json(FULL_FORECAST)));
     renderPage();
@@ -165,6 +165,17 @@ describe("ForecastPage", () => {
     await user.click(buttons[0]);
     await screen.findByText("Employer Payroll");
     expect(screen.getAllByText("Rent")[0]).toBeInTheDocument();
+    // Fixed/Variable sub-labels should appear
+    expect(screen.getAllByText("Fixed")[0]).toBeInTheDocument();
+    expect(screen.getAllByText("Variable")[0]).toBeInTheDocument();
+  });
+
+  it("shows fixed · variable expense breakdown in accordion header", async () => {
+    server.use(http.get("/api/forecast", () => HttpResponse.json(FULL_FORECAST)));
+    renderPage();
+    await screen.findByText("Next 3 months");
+    expect(document.body.textContent).toContain("fixed ·");
+    expect(document.body.textContent).toContain("variable");
   });
 
   it("shows cumulative net summary line", async () => {
