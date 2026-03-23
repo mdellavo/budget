@@ -497,13 +497,23 @@ export interface AlertsResponse {
   next_cursor: string | null;
 }
 
-export interface CategoryProjection {
+export interface FixedItem {
+  label: string;
+  monthly_cost: string;
+}
+
+export interface FixedCategory {
+  category: string;
+  projected: string;
+  budget: string | null;
+  over_budget: boolean;
+  items: FixedItem[];
+}
+
+export interface VariableCategory {
   category: string;
   spent: string;
   projected: string;
-  fixed_projected: string;
-  variable_projected: string;
-  is_fixed: boolean;
   budget: string | null;
   over_budget: boolean;
 }
@@ -529,7 +539,8 @@ export interface ForecastResponse {
     month: string;
     days_elapsed: number;
     days_in_month: number;
-    categories: CategoryProjection[];
+    fixed_categories: FixedCategory[];
+    variable_categories: VariableCategory[];
     total_projected: string;
   };
   cash_flow: CashFlowMonth[];

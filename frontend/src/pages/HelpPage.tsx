@@ -1022,10 +1022,10 @@ export default function HelpPage() {
                 into <strong>Fixed</strong> and <strong>Variable</strong> sub-sections.
               </li>
               <li>
-                <strong>Fixed</strong> categories contain recurring transactions (e.g. rent,
-                subscriptions). Their projected value is the 3-month historical average of recurring
-                spend — not an extrapolation — so a bill paid on day 1 doesn&rsquo;t get inflated
-                across the remaining days.
+                <strong>Fixed</strong> categories list each detected recurring charge (e.g. Rent,
+                Netflix) under their category. Click a row to expand it and see the individual
+                items. The projected amount is the sum of their detected monthly costs — no
+                extrapolation.
               </li>
               <li>
                 <strong>Variable</strong> categories use 70% current pace + 30% historical average

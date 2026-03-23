@@ -1529,7 +1529,8 @@ class TestForecastQueries:
 
         fq = ForecastQueries(db_session, user_id=1)
         result = await fq.get_current_month_projection()
-        assert result["categories"] == []
+        assert result["fixed_categories"] == []
+        assert result["variable_categories"] == []
         assert result["total_projected"] == "0.00"
         assert result["days_elapsed"] >= 1
         assert result["days_in_month"] >= 28
@@ -1574,8 +1575,9 @@ class TestForecastQueries:
         fq = ForecastQueries(db_session, user_id=1)
         result = await fq.get_current_month_projection()
         assert result["month"] == month_str
-        assert len(result["categories"]) == 1
-        row = result["categories"][0]
+        # Non-recurring transaction appears in variable_categories
+        assert len(result["variable_categories"]) == 1
+        row = result["variable_categories"][0]
         assert row["category"] == "Dining"
         assert Decimal(row["spent"]) == Decimal("-100.00")
         # Projected should be >= spent (month not yet over)
@@ -1608,7 +1610,10 @@ class TestForecastQueries:
 
         fq = ForecastQueries(db_session, user_id=1)
         result = await fq.get_current_month_projection()
-        row = next(r for r in result["categories"] if r["category"] == "Dining")
+        # Non-recurring transaction appears in variable_categories
+        row = next(
+            r for r in result["variable_categories"] if r["category"] == "Dining"
+        )
         assert row["over_budget"] is True
         assert row["budget"] == "-10.00"
 

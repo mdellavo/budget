@@ -3108,6 +3108,7 @@ class ForecastQueries:
                     "label": rep.merchant_name or rep.description,
                     "monthly_cost": abs_monthly,
                     "is_income": median_amount > 0,
+                    "category": rep.category_name or "Uncategorized",
                 }
             )
         return items
@@ -3145,8 +3146,9 @@ class ForecastQueries:
         return total / months_with_data if months_with_data > 0 else Decimal(0)
 
     async def get_current_month_projection(self) -> dict:
-        """End-of-month spend projections by category for the current month."""
+        """End-of-month spend projections split into fixed and variable categories."""
         from calendar import monthrange
+        from collections import defaultdict
 
         today = date.today()
         month = today.strftime("%Y-%m")
@@ -3154,71 +3156,81 @@ class ForecastQueries:
         year, mon = today.year, today.month
         days_in_month = monthrange(year, mon)[1]
 
-        current_recurring = await self._get_recurring_category_spend(month)
+        # ── Fixed: individual recurring expense items grouped by category ──
+        all_recurring = await self._get_recurring_items()
+        expense_items = [r for r in all_recurring if not r["is_income"]]
+
+        fixed_by_cat: dict[str, list] = defaultdict(list)
+        for item in expense_items:
+            fixed_by_cat[item["category"]].append(item)
+
+        budget_limits = await self._get_budget_limits()
+        Q = Decimal("0.01")
+
+        fixed_categories = []
+        total_fixed = Decimal(0)
+        for cat in sorted(fixed_by_cat):
+            cat_items = fixed_by_cat[cat]
+            cat_total = -sum(i["monthly_cost"] for i in cat_items)
+            budget_limit = budget_limits.get(cat)
+            over_budget = budget_limit is not None and abs(cat_total) > budget_limit
+            total_fixed += cat_total
+            fixed_categories.append(
+                {
+                    "category": cat,
+                    "projected": str(cat_total.quantize(Q)),
+                    "budget": (
+                        str((-budget_limit).quantize(Q))
+                        if budget_limit is not None
+                        else None
+                    ),
+                    "over_budget": over_budget,
+                    "items": [
+                        {
+                            "label": i["label"],
+                            "monthly_cost": str((-i["monthly_cost"]).quantize(Q)),
+                        }
+                        for i in cat_items
+                    ],
+                }
+            )
+
+        # ── Variable: non-recurring spend per category, linear projected ───
+        fixed_cats = set(fixed_by_cat.keys())
+
         current_nonrecurring = await self._get_nonrecurring_category_spend(month)
 
-        recurring_history: list[dict[str, Decimal]] = []
         nonrecurring_history: list[dict[str, Decimal]] = []
         for i in range(1, 4):
             hist_month = self._month_offset(month, -i)
-            rh = await self._get_recurring_category_spend(hist_month)
             nrh = await self._get_nonrecurring_category_spend(hist_month)
-            if rh:
-                recurring_history.append(rh)
             if nrh:
                 nonrecurring_history.append(nrh)
 
-        budget_limits = await self._get_budget_limits()
+        variable_cats: set[str] = set(current_nonrecurring.keys())
+        for h in nonrecurring_history:
+            variable_cats.update(h.keys())
+        variable_cats -= fixed_cats
 
-        all_cats: set[str] = set(current_recurring) | set(current_nonrecurring)
-        for h in recurring_history + nonrecurring_history:
-            all_cats.update(h.keys())
-
-        Q = Decimal("0.01")
-        categories = []
-        total_projected = Decimal(0)
-        for cat in sorted(all_cats):
-            # Fixed part: use historical average — no linear extrapolation
-            fixed_spent = current_recurring.get(cat, Decimal(0))
-            recurring_hist_vals = [h[cat] for h in recurring_history if cat in h]
-            if recurring_hist_vals:
-                fixed_projected = sum(recurring_hist_vals, Decimal(0)) / Decimal(
-                    len(recurring_hist_vals)
-                )
+        variable_categories = []
+        total_variable = Decimal(0)
+        for cat in sorted(variable_cats):
+            spent = current_nonrecurring.get(cat, Decimal(0))
+            linear = spent * Decimal(days_in_month) / Decimal(max(days_elapsed, 1))
+            hist_vals = [h[cat] for h in nonrecurring_history if cat in h]
+            if len(hist_vals) >= 2:
+                hist_avg = sum(hist_vals, Decimal(0)) / Decimal(len(hist_vals))
+                projected = Decimal("0.7") * linear + Decimal("0.3") * hist_avg
             else:
-                fixed_projected = fixed_spent
-
-            # Variable part: linear + history blend (non-recurring only)
-            variable_spent = current_nonrecurring.get(cat, Decimal(0))
-            variable_linear = (
-                variable_spent * Decimal(days_in_month) / Decimal(max(days_elapsed, 1))
-            )
-            nonrecurring_hist_vals = [h[cat] for h in nonrecurring_history if cat in h]
-            if len(nonrecurring_hist_vals) >= 2:
-                nr_hist_avg = sum(nonrecurring_hist_vals, Decimal(0)) / Decimal(
-                    len(nonrecurring_hist_vals)
-                )
-                variable_projected = (
-                    Decimal("0.7") * variable_linear + Decimal("0.3") * nr_hist_avg
-                )
-            else:
-                variable_projected = variable_linear
-
-            spent = fixed_spent + variable_spent
-            projected = fixed_projected + variable_projected
-            is_fixed = bool(fixed_spent) or any(cat in h for h in recurring_history)
-
+                projected = linear
             budget_limit = budget_limits.get(cat)
             over_budget = budget_limit is not None and abs(projected) > budget_limit
-            total_projected += projected
-            categories.append(
+            total_variable += projected
+            variable_categories.append(
                 {
                     "category": cat,
                     "spent": str(spent.quantize(Q)),
                     "projected": str(projected.quantize(Q)),
-                    "fixed_projected": str(fixed_projected.quantize(Q)),
-                    "variable_projected": str(variable_projected.quantize(Q)),
-                    "is_fixed": is_fixed,
                     "budget": (
                         str((-budget_limit).quantize(Q))
                         if budget_limit is not None
@@ -3228,12 +3240,13 @@ class ForecastQueries:
                 }
             )
 
-        categories.sort(key=lambda x: Decimal(str(x["projected"])))
+        total_projected = total_fixed + total_variable
         return {
             "month": month,
             "days_elapsed": days_elapsed,
             "days_in_month": days_in_month,
-            "categories": categories,
+            "fixed_categories": fixed_categories,
+            "variable_categories": variable_categories,
             "total_projected": str(total_projected.quantize(Q)),
         }
 

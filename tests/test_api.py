@@ -4283,7 +4283,8 @@ class TestForecast:
         assert "month" in cm
         assert "days_elapsed" in cm
         assert "days_in_month" in cm
-        assert "categories" in cm
+        assert "fixed_categories" in cm
+        assert "variable_categories" in cm
         assert "total_projected" in cm
 
     async def test_forecast_cash_flow_has_three_months(self, client):
@@ -4309,4 +4310,6 @@ class TestForecast:
     async def test_forecast_empty_categories_with_no_transactions(self, client):
         r = await client.get("/forecast")
         assert r.status_code == 200
-        assert r.json()["current_month"]["categories"] == []
+        cm = r.json()["current_month"]
+        assert cm["fixed_categories"] == []
+        assert cm["variable_categories"] == []

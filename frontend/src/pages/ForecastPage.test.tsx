@@ -12,14 +12,20 @@ const FULL_FORECAST: ForecastResponse = {
     month: "2024-03",
     days_elapsed: 15,
     days_in_month: 31,
-    categories: [
+    fixed_categories: [
+      {
+        category: "Housing",
+        projected: "-2000.00",
+        budget: null,
+        over_budget: false,
+        items: [{ label: "Rent", monthly_cost: "-2000.00" }],
+      },
+    ],
+    variable_categories: [
       {
         category: "Dining",
         spent: "-90.00",
         projected: "-186.00",
-        fixed_projected: "-186.00",
-        variable_projected: "0.00",
-        is_fixed: true,
         budget: "-150.00",
         over_budget: true,
       },
@@ -27,14 +33,11 @@ const FULL_FORECAST: ForecastResponse = {
         category: "Groceries",
         spent: "-60.00",
         projected: "-124.00",
-        fixed_projected: "0.00",
-        variable_projected: "-124.00",
-        is_fixed: false,
         budget: "-200.00",
         over_budget: false,
       },
     ],
-    total_projected: "-310.00",
+    total_projected: "-2310.00",
   },
   cash_flow: [
     {
@@ -96,8 +99,23 @@ describe("ForecastPage", () => {
   });
 
   it("shows empty state when no data", async () => {
+    server.use(
+      http.get("/api/forecast", () =>
+        HttpResponse.json({
+          current_month: {
+            month: "2024-03",
+            days_elapsed: 15,
+            days_in_month: 31,
+            fixed_categories: [],
+            variable_categories: [],
+            total_projected: "0.00",
+          },
+          cash_flow: [],
+        })
+      )
+    );
     renderPage();
-    await screen.findByText("This month —");
+    await screen.findByText(/day 15 of 31/);
     expect(screen.getByText(/No transaction data yet this month/)).toBeInTheDocument();
   });
 
@@ -110,12 +128,18 @@ describe("ForecastPage", () => {
     expect(document.querySelector(".bg-red-50")).toBeInTheDocument();
   });
 
-  it("renders category projection table with Dining row highlighted", async () => {
+  it("renders fixed category with Housing row", async () => {
+    server.use(http.get("/api/forecast", () => HttpResponse.json(FULL_FORECAST)));
+    renderPage();
+    await screen.findByText("Housing");
+    expect(screen.getByText("Dining")).toBeInTheDocument();
+    expect(screen.getByText("Groceries")).toBeInTheDocument();
+  });
+
+  it("renders Dining variable row highlighted red (over budget)", async () => {
     server.use(http.get("/api/forecast", () => HttpResponse.json(FULL_FORECAST)));
     renderPage();
     await screen.findByText("Dining");
-    expect(screen.getByText("Groceries")).toBeInTheDocument();
-    // Dining is over budget so it should appear in a red-highlighted row
     const row = screen.getByText("Dining").closest("tr");
     expect(row?.className).toContain("bg-red-50");
   });
@@ -123,43 +147,24 @@ describe("ForecastPage", () => {
   it("groups 'This month' table rows under Fixed and Variable sub-headers", async () => {
     server.use(http.get("/api/forecast", () => HttpResponse.json(FULL_FORECAST)));
     renderPage();
-    await screen.findByText("Dining");
-    // Sub-section headers
+    await screen.findByText("Housing");
     expect(screen.getByText("Fixed")).toBeInTheDocument();
     expect(screen.getByText("Variable")).toBeInTheDocument();
-    // Dining (is_fixed=true) should be in the table; Groceries (is_fixed=false) should too
-    expect(screen.getByText("Dining")).toBeInTheDocument();
-    expect(screen.getByText("Groceries")).toBeInTheDocument();
   });
 
-  it("expands a mixed category row to show fixed and variable breakdown", async () => {
+  it("expands a fixed category accordion to show individual recurring items", async () => {
     const user = userEvent.setup();
-    const mixedForecast = {
-      ...FULL_FORECAST,
-      current_month: {
-        ...FULL_FORECAST.current_month,
-        categories: [
-          {
-            ...FULL_FORECAST.current_month.categories[0],
-            fixed_projected: "-120.00",
-            variable_projected: "-66.00",
-          },
-          ...FULL_FORECAST.current_month.categories.slice(1),
-        ],
-      },
-    };
-    server.use(http.get("/api/forecast", () => HttpResponse.json(mixedForecast)));
+    server.use(http.get("/api/forecast", () => HttpResponse.json(FULL_FORECAST)));
     renderPage();
-    await screen.findByText("Dining");
-    await user.click(screen.getByText("Dining").closest("tr")!);
-    expect(screen.getByText("Fixed (recurring monthly)")).toBeInTheDocument();
-    expect(screen.getByText("Variable (projected)")).toBeInTheDocument();
+    await screen.findByText("Housing");
+    await user.click(screen.getByText("Housing").closest("tr")!);
+    expect(screen.getByText("Rent")).toBeInTheDocument();
   });
 
   it("shows projected totals in the table footer", async () => {
     server.use(http.get("/api/forecast", () => HttpResponse.json(FULL_FORECAST)));
     renderPage();
-    await screen.findByText("Dining");
+    await screen.findByText("Housing");
     expect(screen.getByText("Total")).toBeInTheDocument();
   });
 
