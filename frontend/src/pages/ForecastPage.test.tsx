@@ -232,6 +232,14 @@ describe("ForecastPage", () => {
     expect(screen.getByText(/Cumulative net after 3 months/)).toBeInTheDocument();
   });
 
+  it("shows positive over/under amount when projected exceeds budget", async () => {
+    server.use(http.get("/api/forecast", () => HttpResponse.json(FULL_FORECAST)));
+    renderPage();
+    await screen.findByText("Dining");
+    // Dining: |186| - |150| = 36 over budget → displayed as "+$36.00"
+    expect(document.body.textContent).toMatch(/\+\$36\.00|\+36\.00/);
+  });
+
   it("shows AI summary loading skeleton while summary is pending", () => {
     server.use(
       http.get("/api/forecast/summary", () => new Promise(() => {})),

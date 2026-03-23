@@ -22,7 +22,9 @@ function monthLabel(yyyyMm: string): string {
 function FixedCategoryAccordion({ row }: { row: FixedCategory }) {
   const [open, setOpen] = useState(false);
   const diff =
-    row.budget !== null ? (parseFloat(row.projected) - parseFloat(row.budget)).toFixed(2) : null;
+    row.budget !== null
+      ? (Math.abs(parseFloat(row.projected)) - Math.abs(parseFloat(row.budget))).toFixed(2)
+      : null;
 
   return (
     <>
@@ -78,7 +80,9 @@ function FixedCategoryAccordion({ row }: { row: FixedCategory }) {
 
 function VariableRow({ row }: { row: VariableCategory }) {
   const diff =
-    row.budget !== null ? (parseFloat(row.projected) - parseFloat(row.budget)).toFixed(2) : null;
+    row.budget !== null
+      ? (Math.abs(parseFloat(row.projected)) - Math.abs(parseFloat(row.budget))).toFixed(2)
+      : null;
 
   return (
     <tr className={row.over_budget ? "bg-red-50" : "hover:bg-gray-50"}>
