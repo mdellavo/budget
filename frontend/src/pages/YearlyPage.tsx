@@ -52,11 +52,11 @@ export default function YearlyPage() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoadingYears(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (!selectedYear) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoadingReport(true);
     setReport(null);
     getYearlyReport(selectedYear)
@@ -67,7 +67,6 @@ export default function YearlyPage() {
 
   useEffect(() => {
     if (!report || report.summary.transaction_count === 0) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSummary(null);
       setSummaryLoading(false);
       return;

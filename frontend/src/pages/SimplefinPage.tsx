@@ -89,7 +89,7 @@ export default function SimplefinPage() {
 
   useEffect(() => {
     loadData();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   // Poll sync progress
   useEffect(() => {
@@ -112,7 +112,7 @@ export default function SimplefinPage() {
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
     };
-  }, [activeSyncId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeSyncId]);
 
   async function handleConnect(e: FormEvent) {
     e.preventDefault();

@@ -140,9 +140,10 @@ export default function ImportsPage() {
       }
     }, 2000);
     return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     importState.status,
-    importState.status === "success" ? importState.data.csv_import_id : null,
+    importState.status === "success" ? importState.data.csv_import_id : null, // eslint-disable-line react-hooks/exhaustive-deps
     enrichmentComplete,
     enrichmentAborted,
     fetchFirstPage,

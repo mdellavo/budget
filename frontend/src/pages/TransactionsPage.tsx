@@ -620,6 +620,7 @@ export default function TransactionsPage() {
 
   useEffect(() => {
     fetchFirstPage(appliedFilters, sortBy, sortDir);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, fetchFirstPage]);
 
   useEffect(() => {

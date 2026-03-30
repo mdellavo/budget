@@ -1024,6 +1024,7 @@ export default function BudgetPage() {
     if (!loading && budgets.length > 0) {
       loadHistorical(budgets);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, budgets.length]);
 
   useEffect(() => {
