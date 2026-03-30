@@ -26,6 +26,7 @@ import DebugPage from "./pages/DebugPage";
 import MixedCategoriesPage from "./pages/MixedCategoriesPage";
 import SimplefinPage from "./pages/SimplefinPage";
 import LowConfidencePage from "./pages/LowConfidencePage";
+import AtmReportPage from "./pages/AtmReportPage";
 import AlertsPage from "./pages/AlertsPage";
 import ForecastPage from "./pages/ForecastPage";
 
@@ -95,6 +96,7 @@ export default function App() {
                       <Route path="/merchants/mixed-categories" element={<MixedCategoriesPage />} />
                       <Route path="/simplefin" element={<SimplefinPage />} />
                       <Route path="/low-confidence" element={<LowConfidencePage />} />
+                      <Route path="/atm-report" element={<AtmReportPage />} />
                       <Route path="/alerts" element={<AlertsPage />} />
                       <Route path="/forecast" element={<ForecastPage />} />
                       <Route path="/suspicious" element={<Navigate to="/alerts" replace />} />

@@ -3,6 +3,7 @@ import type {
   AccountsResponse,
   AiSummaryDebugResponse,
   AlertsResponse,
+  AtmReport,
   BudgetItem,
   ForecastResponse,
   BudgetsResponse,
@@ -404,6 +405,14 @@ export async function getOverviewSummary(
   );
 }
 
+export async function getAtmReport(period: "all" | "ytd" | "mtd" = "mtd"): Promise<AtmReport> {
+  return handleResponse<AtmReport>(
+    await fetch(`${BASE}/atm-report?period=${period}`, {
+      headers: authHeaders(),
+    })
+  );
+}
+
 export async function getBudgetSummary(month: string, force = false): Promise<ReportSummary> {
   const url = force
     ? `${BASE}/budgets/${month}/summary?force=true`
@@ -504,6 +513,21 @@ export async function listCardHolders(
   const qs = params.toString();
   return handleResponse<CardHoldersResponse>(
     await fetch(`${BASE}/cardholders${qs ? `?${qs}` : ""}`, { headers: authHeaders() })
+  );
+}
+
+export interface CardHolderCreateBody {
+  name?: string | null;
+  card_number?: string | null;
+}
+
+export async function createCardHolder(body: CardHolderCreateBody): Promise<CardHolderItem> {
+  return handleResponse<CardHolderItem>(
+    await fetch(`${BASE}/cardholders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify(body),
+    })
   );
 }
 
@@ -952,6 +976,18 @@ export async function reEnrichSimplefinSync(
 ): Promise<{ status: string; sync_id: number }> {
   return handleResponse(
     await fetch(`${BASE}/simplefin/syncs/${syncId}/re-enrich`, {
+      method: "POST",
+      headers: authHeaders(),
+    })
+  );
+}
+
+export async function reEnrichAllSimplefin(): Promise<{
+  status: string;
+  sync_count: number;
+}> {
+  return handleResponse(
+    await fetch(`${BASE}/simplefin/re-enrich-all`, {
       method: "POST",
       headers: authHeaders(),
     })

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import HelpIcon from "../components/HelpIcon";
 import { getForecast, getForecastSummary } from "../api/client";
 import AiSummaryCard from "../components/AiSummaryCard";
-import { formatCurrency, amountColor } from "../lib/format";
+import { formatCurrency } from "../lib/format";
 import type { CashFlowMonth, FixedCategory, ForecastResponse, VariableCategory } from "../types";
 import type { ReportSummary } from "../types";
 import type { Data, Layout, Config } from "plotly.js";
@@ -39,13 +39,11 @@ function FixedCategoryAccordion({ row }: { row: FixedCategory }) {
           </div>
         </td>
         <td className="px-4 py-2 text-right text-gray-300 font-mono">—</td>
-        <td
-          className={`px-4 py-2 text-right font-mono font-semibold ${amountColor(row.projected)}`}
-        >
-          {formatCurrency(row.projected)}
+        <td className="px-4 py-2 text-right font-mono font-semibold text-gray-800">
+          {formatCurrency(String(Math.abs(parseFloat(row.projected))))}
         </td>
         <td className="px-4 py-2 text-right font-mono text-gray-500">
-          {row.budget !== null ? formatCurrency(row.budget) : "—"}
+          {row.budget !== null ? formatCurrency(String(Math.abs(parseFloat(row.budget)))) : "—"}
         </td>
         <td className="px-4 py-2 text-right font-mono">
           {diff !== null ? (
@@ -65,8 +63,8 @@ function FixedCategoryAccordion({ row }: { row: FixedCategory }) {
               {row.items.map((item, i) => (
                 <div key={i} className="flex justify-between text-xs py-0.5">
                   <span className="text-gray-600">{item.label}</span>
-                  <span className={`font-mono ${amountColor(item.monthly_cost)}`}>
-                    {formatCurrency(item.monthly_cost)}
+                  <span className="font-mono text-gray-800">
+                    {formatCurrency(String(Math.abs(parseFloat(item.monthly_cost))))}
                   </span>
                 </div>
               ))}
@@ -87,14 +85,14 @@ function VariableRow({ row }: { row: VariableCategory }) {
   return (
     <tr className={row.over_budget ? "bg-red-50" : "hover:bg-gray-50"}>
       <td className="px-4 py-2 font-medium text-gray-800">{row.category}</td>
-      <td className={`px-4 py-2 text-right font-mono ${amountColor(row.spent)}`}>
-        {formatCurrency(row.spent)}
+      <td className="px-4 py-2 text-right font-mono text-gray-800">
+        {formatCurrency(String(Math.abs(parseFloat(row.spent))))}
       </td>
-      <td className={`px-4 py-2 text-right font-mono font-semibold ${amountColor(row.projected)}`}>
-        {formatCurrency(row.projected)}
+      <td className="px-4 py-2 text-right font-mono font-semibold text-gray-800">
+        {formatCurrency(String(Math.abs(parseFloat(row.projected))))}
       </td>
       <td className="px-4 py-2 text-right font-mono text-gray-500">
-        {row.budget !== null ? formatCurrency(row.budget) : "—"}
+        {row.budget !== null ? formatCurrency(String(Math.abs(parseFloat(row.budget)))) : "—"}
       </td>
       <td className="px-4 py-2 text-right font-mono">
         {diff !== null ? (
@@ -369,19 +367,55 @@ export default function ForecastPage() {
                     </>
                   )}
                 </tbody>
-                <tfoot className="border-t-2 border-gray-300 bg-gray-50 font-semibold text-sm">
-                  <tr>
-                    <td className="px-4 py-2">Total</td>
-                    <td />
-                    <td
-                      className={`px-4 py-2 text-right font-mono ${amountColor(cm.total_projected)}`}
-                    >
-                      {formatCurrency(cm.total_projected)}
-                    </td>
-                    <td />
-                    <td />
-                  </tr>
-                </tfoot>
+                {(() => {
+                  const totalSpent = cm.variable_categories.reduce(
+                    (s, r) => s + Math.abs(parseFloat(r.spent)),
+                    0
+                  );
+                  const totalProjected = Math.abs(parseFloat(cm.total_projected));
+                  const budgetedRows = [
+                    ...cm.fixed_categories.filter((r) => r.budget !== null),
+                    ...cm.variable_categories.filter((r) => r.budget !== null),
+                  ];
+                  const hasBudgets = budgetedRows.length > 0;
+                  const totalBudget = budgetedRows.reduce(
+                    (s, r) => s + Math.abs(parseFloat(r.budget!)),
+                    0
+                  );
+                  const totalOverUnder = budgetedRows.reduce(
+                    (s, r) =>
+                      s + Math.abs(parseFloat(r.projected)) - Math.abs(parseFloat(r.budget!)),
+                    0
+                  );
+                  return (
+                    <tfoot className="border-t-2 border-gray-300 bg-gray-50 font-semibold text-sm">
+                      <tr>
+                        <td className="px-4 py-2">Total</td>
+                        <td className="px-4 py-2 text-right font-mono text-gray-800">
+                          {formatCurrency(String(totalSpent))}
+                        </td>
+                        <td className="px-4 py-2 text-right font-mono text-gray-800">
+                          {formatCurrency(String(totalProjected))}
+                        </td>
+                        <td className="px-4 py-2 text-right font-mono text-gray-500">
+                          {hasBudgets ? formatCurrency(String(totalBudget)) : "—"}
+                        </td>
+                        <td className="px-4 py-2 text-right font-mono">
+                          {hasBudgets ? (
+                            <span
+                              className={totalOverUnder > 0 ? "text-red-600" : "text-green-600"}
+                            >
+                              {totalOverUnder > 0 ? "+" : ""}
+                              {formatCurrency(String(totalOverUnder))}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  );
+                })()}
               </table>
             </div>
           )}

@@ -767,6 +767,35 @@ def run_reenrichment_for_sync_job(sync_id: int, user_id: int | None = None) -> N
         raise
 
 
+async def _run_reenrichment_for_all_simplefin(user_id: int) -> None:
+    logger.info("Re-enrichment-all starting for user_id=%d", user_id)
+    async with AsyncSessionLocal() as db:
+        syncs = await SimplefinQueries(db, user_id=user_id).list_syncs(limit=1000)
+        sync_ids = [s.id for s in syncs]
+
+    for sync_id in sync_ids:
+        async with AsyncSessionLocal() as db:
+            await SimplefinQueries(db).reset_for_reenrichment(sync_id)
+            await db.commit()
+        await _run_reenrichment_for_sync(sync_id, user_id)
+
+    logger.info("Re-enrichment-all complete for user_id=%d", user_id)
+
+
+def run_reenrichment_for_all_simplefin_job(user_id: int) -> None:
+    _setup_worker_logging()
+    logger.info(
+        "run_reenrichment_for_all_simplefin_job starting for user_id=%d", user_id
+    )
+    try:
+        asyncio.run(_run_reenrichment_for_all_simplefin(user_id))
+    except Exception:
+        logger.exception(
+            "run_reenrichment_for_all_simplefin_job failed for user_id=%d", user_id
+        )
+        raise
+
+
 def run_enrichment_job(
     enrich_input: list[dict],
     rows: list[dict],
@@ -1141,10 +1170,12 @@ async def _run_simplefin_sync(
         async with AsyncSessionLocal() as db:
             mq = MerchantQueries(db, user_id=user_id)
             cq = CategoryQueries(db, user_id=user_id)
+            chq = CardHolderQueries(db, user_id=user_id)
             sfq = SimplefinQueries(db, user_id=user_id)
             dup_merchant_cache: dict[str, tuple[int, bool]] = {}
             dup_category_cache: dict[str, int] = {}
             dup_subcategory_cache: dict[tuple, int] = {}
+            dup_cardholder_cache: dict[str, int] = {}
 
             for coro in asyncio.as_completed(dup_tasks):
                 try:
@@ -1200,6 +1231,13 @@ async def _run_simplefin_sync(
                             )
                         )
 
+                    dup_cn = r.get("card_number")
+                    dup_cardholder_id = None
+                    if dup_cn:
+                        dup_cardholder_id = await chq.find_or_create_for_enrichment(
+                            dup_cn, dup_cardholder_cache
+                        )
+
                     description = r.get("description") or new_raw_desc
                     new_fingerprint = _make_fingerprint(
                         acct_id, tx_date, amount_val, new_raw_desc
@@ -1213,6 +1251,7 @@ async def _run_simplefin_sync(
                             description=description,
                             merchant_id=merchant_id,
                             subcategory_id=subcategory_id,
+                            cardholder_id=dup_cardholder_id,
                             is_recurring=r.get("is_recurring", False),
                             is_refund=r.get("is_refund", False),
                             is_international=r.get("is_international", False),
@@ -1242,11 +1281,13 @@ async def _run_simplefin_sync(
     async with AsyncSessionLocal() as db:
         mq = MerchantQueries(db, user_id=user_id)
         cq = CategoryQueries(db, user_id=user_id)
+        chq = CardHolderQueries(db, user_id=user_id)
         sfq = SimplefinQueries(db, user_id=user_id)
         bq = EnrichmentBatchQueries(db, user_id=user_id)
         merchant_cache: dict[str, tuple[int, bool]] = {}
         category_cache: dict[str, int] = {}
         subcategory_cache: dict[tuple, int] = {}
+        cardholder_cache: dict[str, int] = {}
 
         for coro in asyncio.as_completed(tasks):
             try:
@@ -1319,6 +1360,13 @@ async def _run_simplefin_sync(
                         category_id, scname, subcategory_cache, need_want
                     )
 
+                cn = r.get("card_number")
+                cardholder_id = None
+                if cn:
+                    cardholder_id = await chq.find_or_create_for_enrichment(
+                        cn, cardholder_cache
+                    )
+
                 raw_description = _clean_sfin_string(
                     tx.get("description") or tx.get("id", "")
                 ) or tx.get("id", "")
@@ -1341,6 +1389,7 @@ async def _run_simplefin_sync(
                     amount=amount_val,
                     merchant_id=merchant_id,
                     subcategory_id=subcategory_id,
+                    cardholder_id=cardholder_id,
                     is_recurring=is_recurring,
                     is_refund=is_refund,
                     is_international=is_international,
@@ -1361,6 +1410,7 @@ async def _run_simplefin_sync(
                         "description": stmt.excluded.description,
                         "merchant_id": stmt.excluded.merchant_id,
                         "subcategory_id": stmt.excluded.subcategory_id,
+                        "cardholder_id": stmt.excluded.cardholder_id,
                         "is_recurring": stmt.excluded.is_recurring,
                         "is_refund": stmt.excluded.is_refund,
                         "is_international": stmt.excluded.is_international,
@@ -1442,6 +1492,20 @@ async def _run_scheduled_simplefin_sync(
                 connection_id,
             )
             return
+        # Rate-limit guard: skip if we synced too recently.
+        # Protects against duplicate scheduled jobs that survived a sweep.
+        if conn.last_synced_at is not None:
+            elapsed = datetime.utcnow() - conn.last_synced_at
+            min_interval = timedelta(hours=conn.sync_interval_hours * 0.8)
+            if elapsed < min_interval:
+                logger.warning(
+                    "Scheduled sync skipped — last sync was %.1fh ago, "
+                    "minimum %.1fh for connection_id=%d",
+                    elapsed.total_seconds() / 3600,
+                    min_interval.total_seconds() / 3600,
+                    connection_id,
+                )
+                return
         sfq = SimplefinQueries(db, user_id=user_id)
         sync = await sfq.create_sync(connection_id, row_count=0)
         await db.commit()

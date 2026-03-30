@@ -560,3 +560,19 @@ export interface OverviewData {
   };
   budget_warnings: BudgetItem[];
 }
+
+export interface AtmTransaction {
+  id: number;
+  date: string;
+  description: string;
+  amount: string; // total (negative, e.g. "-23.50")
+  withdrawal: string; // withdrawal portion (negative, e.g. "-20.00")
+  fee: string; // fee portion (positive, e.g. "3.50")
+}
+
+export interface AtmReport {
+  transaction_count: number;
+  total_charged: string; // sum of abs(amount) for all fee transactions
+  total_fees: string; // sum of fee portions only
+  transactions: AtmTransaction[];
+}

@@ -48,10 +48,11 @@ from .ai import (
     report_summarizer,
 )
 from .auth import create_access_token, get_current_user, verify_password
-from .database import get_db
+from .database import AsyncSessionLocal, get_db
 from .jobs import (
     _clean_sfin_string,
     run_enrichment_job,
+    run_reenrichment_for_all_simplefin_job,
     run_reenrichment_for_sync_job,
     run_reenrichment_job,
     run_scheduled_simplefin_sync_job,
@@ -60,6 +61,7 @@ from .jobs import (
 from .models import (
     Category,
     Merchant,
+    SimplefinConnection,
     Subcategory,
     Tag,
     Transaction,
@@ -71,6 +73,7 @@ from .query import (
     AiSummaryCacheQueries,
     AlertQueries,
     AnalyticsQueries,
+    AtmReportQueries,
     BudgetQueries,
     CardHolderQueries,
     CategoryQueries,
@@ -113,15 +116,43 @@ def _schedule_simplefin_sync(
     return job.id
 
 
-def _cancel_simplefin_schedule(job_id: str | None) -> None:
-    if not job_id:
-        return
+def _cancel_all_simplefin_schedules(tracked_job_id: str | None = None) -> None:
+    """Cancel every scheduled run_scheduled_simplefin_sync_job entry.
+
+    Explicitly cancels `tracked_job_id` (the one stored in the DB), then sweeps
+    the Redis sorted set for any auto-rescheduled ghosts that accumulated across
+    restarts or connection updates.  Each sweep entry is also removed from the
+    sorted set directly so the cancellation is authoritative even when the
+    scheduler object is mocked in tests.
+    """
+    # Cancel the DB-tracked job first
+    if tracked_job_id:
+        try:
+            _scheduler.cancel(tracked_job_id)
+        except Exception:
+            logger.warning(
+                "Could not cancel scheduled job %s (may already be gone)",
+                tracked_job_id,
+            )
+
+    # Sweep Redis for any additional ghost auto-rescheduled entries
     try:
-        _scheduler.cancel(job_id)
+        all_ids = _redis_conn.zrange("rq:scheduler:scheduled_jobs", 0, -1)  # type: ignore[union-attr]
+        for raw_id in all_ids:  # type: ignore[union-attr]
+            jid = raw_id.decode()
+            if jid == tracked_job_id:
+                continue  # already handled above
+            data = _redis_conn.hgetall(f"rq:job:{jid}")  # type: ignore[union-attr]
+            desc = (data.get(b"description") or b"").decode()  # type: ignore[union-attr]
+            if "run_scheduled_simplefin_sync_job" in desc:
+                try:
+                    _scheduler.cancel(jid)
+                except Exception:
+                    pass
+                # Always zrem so the entry is gone even when scheduler is mocked
+                _redis_conn.zrem("rq:scheduler:scheduled_jobs", jid)  # type: ignore[union-attr]
     except Exception:
-        logger.warning(
-            "Could not cancel scheduled job %s (may already be gone)", job_id
-        )
+        logger.warning("Could not sweep scheduled SimpleFIN jobs", exc_info=True)
 
 
 def _get_next_run_at(job_id: str | None) -> str | None:
@@ -130,10 +161,10 @@ def _get_next_run_at(job_id: str | None) -> str | None:
     try:
         from datetime import timezone
 
-        score = _redis_conn.zscore("rq:scheduler:scheduled_jobs", job_id)
+        score = _redis_conn.zscore("rq:scheduler:scheduled_jobs", job_id)  # type: ignore[union-attr]
         if score is None:
             return None
-        return datetime.fromtimestamp(score, tz=timezone.utc).isoformat()
+        return datetime.fromtimestamp(float(score), tz=timezone.utc).isoformat()  # type: ignore[arg-type]
     except Exception:
         logger.warning("Could not fetch next_run_at for job %s", job_id)
         return None
@@ -143,6 +174,30 @@ def _get_next_run_at(job_id: str | None) -> str | None:
 async def lifespan(app: FastAPI):
     alembic_cfg = _AlembicConfig(str(_PROJECT_ROOT / "alembic.ini"))
     _alembic_command.upgrade(alembic_cfg, "head")
+
+    # Ensure exactly one scheduled job per active SimpleFIN connection.
+    # Sweep all ghosts first, then re-register one fresh job per connection.
+    # This is idempotent: safe to run on every startup or restart.
+    _cancel_all_simplefin_schedules()
+    async with AsyncSessionLocal() as _db:
+        _conns = (
+            (
+                await _db.execute(
+                    select(SimplefinConnection).where(
+                        SimplefinConnection.auto_sync_enabled == True  # noqa: E712
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for _conn in _conns:
+            _job_id = _schedule_simplefin_sync(
+                _conn.id, _conn.user_id, _conn.sync_interval_hours
+            )
+            _conn.scheduled_job_id = _job_id
+        await _db.commit()
+
     yield
 
 
@@ -1054,6 +1109,27 @@ async def get_overview(
         },
         "budget_warnings": budget_warnings,
     }
+
+
+@app.get("/atm-report")
+async def get_atm_report(
+    period: Literal["all", "ytd", "mtd"] = Query("mtd"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    today = date.today()
+    if period == "mtd":
+        date_from: str | None = today.replace(day=1).isoformat()
+        date_to: str | None = today.isoformat()
+    elif period == "ytd":
+        date_from = today.replace(month=1, day=1).isoformat()
+        date_to = today.isoformat()
+    else:
+        date_from = None
+        date_to = None
+
+    aq = AtmReportQueries(db, user_id=current_user.id)
+    return await aq.get_report(date_from, date_to)
 
 
 @app.get("/category-trends")
@@ -2454,6 +2530,34 @@ async def list_cardholders(
     }
 
 
+class CardHolderCreate(BaseModel):
+    name: str | None = None
+    card_number: str | None = None
+
+
+@app.post("/cardholders")
+async def create_cardholder(
+    body: CardHolderCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    chq = CardHolderQueries(db, user_id=current_user.id)
+    try:
+        ch = await chq.create(body.name, body.card_number)
+        await db.commit()
+        row = await chq.get_with_stats(ch.id)
+        assert row is not None
+        return {
+            "id": row.id,
+            "name": row.name,
+            "card_number": row.card_number,
+            "transaction_count": row.transaction_count,
+            "total_amount": str(row.total_amount),
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
 class CardHolderUpdate(BaseModel):
     name: str | None
     card_number: str | None
@@ -2910,7 +3014,7 @@ async def simplefin_connect(
 
     sfq = SimplefinQueries(db, user_id=current_user.id)
     conn = await sfq.upsert_connection(access_url)
-    _cancel_simplefin_schedule(conn.scheduled_job_id)
+    _cancel_all_simplefin_schedules(conn.scheduled_job_id)
     job_id = _schedule_simplefin_sync(
         conn.id, current_user.id, conn.sync_interval_hours
     )
@@ -2966,7 +3070,7 @@ async def simplefin_update_connection(
     if body.auto_sync_enabled is not None:
         conn.auto_sync_enabled = body.auto_sync_enabled
 
-    _cancel_simplefin_schedule(conn.scheduled_job_id)
+    _cancel_all_simplefin_schedules(conn.scheduled_job_id)
     if conn.auto_sync_enabled:
         job_id = _schedule_simplefin_sync(
             conn.id, current_user.id, conn.sync_interval_hours
@@ -2993,7 +3097,7 @@ async def simplefin_delete_connection(
     conn = await sfq.get_connection()
     if conn is None:
         raise HTTPException(status_code=404, detail="No SimpleFIN connection found")
-    _cancel_simplefin_schedule(conn.scheduled_job_id)
+    _cancel_all_simplefin_schedules(conn.scheduled_job_id)
     await sfq.delete_connection()
     await db.commit()
 
@@ -3067,6 +3171,23 @@ async def re_enrich_simplefin_sync(
         run_reenrichment_for_sync_job, sync_id, current_user.id, job_timeout=1800
     )
     return {"status": "processing", "sync_id": sync_id}
+
+
+@app.post("/simplefin/re-enrich-all")
+async def re_enrich_all_simplefin(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    sfq = SimplefinQueries(db, user_id=current_user.id)
+    syncs = await sfq.list_syncs(limit=1000)
+    if not syncs:
+        raise HTTPException(status_code=404, detail="No syncs found")
+    if any(s.status == "in-progress" for s in syncs):
+        raise HTTPException(status_code=409, detail="A sync is already in progress")
+    _enrichment_queue.enqueue(
+        run_reenrichment_for_all_simplefin_job, current_user.id, job_timeout=7200
+    )
+    return {"status": "processing", "sync_count": len(syncs)}
 
 
 @app.get("/simplefin/accounts")

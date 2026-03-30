@@ -91,6 +91,11 @@ export default function HelpPage() {
             </a>
           </li>
           <li>
+            <a href="#atm-report" className="hover:underline">
+              ATM Fee Report
+            </a>
+          </li>
+          <li>
             <a href="#alerts" className="hover:underline">
               Alerts
             </a>
@@ -938,6 +943,53 @@ export default function HelpPage() {
                 to only show low-confidence transactions from that import. A notice bar at the top
                 confirms the filter and provides a <em>View all</em> link to return to the global
                 view.
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section id="atm-report">
+          <h2 className="text-xl font-semibold text-gray-900 mb-3">ATM Fee Report</h2>
+          <div className="prose prose-sm text-gray-600 space-y-2">
+            <p>
+              The <strong>ATM Fee Report</strong> page (Reports → ATM Fees) identifies ATM
+              transactions that include a surcharge and totals the fee amounts across different time
+              periods.
+            </p>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">How fees are detected</h3>
+            <p>
+              An ATM transaction is considered to include a fee when its amount is <em>not</em> a
+              round multiple of $5 (e.g. $20.00, $25.00, or $40.00). A transaction of $23.50 is
+              treated as a $20 withdrawal plus a $3.50 surcharge. The fee is calculated as{" "}
+              <code>abs(amount) mod $5</code>.
+            </p>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Period filters</h3>
+            <ul className="list-disc list-inside space-y-1">
+              <li>
+                <strong>Month to date</strong> — transactions from the first day of the current
+                month to today.
+              </li>
+              <li>
+                <strong>Year to date</strong> — transactions from January 1st of the current year to
+                today.
+              </li>
+              <li>
+                <strong>All time</strong> — all ATM fee transactions in your history.
+              </li>
+            </ul>
+            <h3 className="text-sm font-semibold text-gray-800 mt-4 mb-1">Summary cards</h3>
+            <ul className="list-disc list-inside space-y-1">
+              <li>
+                <strong>Fee transactions</strong> — count of ATM transactions with a non-round
+                amount.
+              </li>
+              <li>
+                <strong>Total ATM charges</strong> — sum of the full transaction amounts (withdrawal
+                + fee).
+              </li>
+              <li>
+                <strong>Total fees</strong> — sum of the surcharge portions only (highlighted in
+                red).
               </li>
             </ul>
           </div>

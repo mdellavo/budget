@@ -165,6 +165,32 @@ describe("CardHoldersPage", () => {
     });
   });
 
+  it("opens create modal and creates a new cardholder", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.post("/api/cardholders", () =>
+        HttpResponse.json({
+          id: 99,
+          name: "Alice",
+          card_number: "1234",
+          transaction_count: 0,
+          total_amount: "0.00",
+        })
+      )
+    );
+    renderPage();
+    await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
+    await user.click(screen.getByText("+ New cardholder"));
+    await screen.findByText("New card holder");
+    const inputs = screen.getAllByPlaceholderText("e.g. 1234");
+    // The create modal's card number input
+    const cardInput = inputs[inputs.length - 1];
+    await user.type(cardInput, "1234");
+    await user.type(screen.getByPlaceholderText("e.g. Alice's card"), "Alice");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(screen.queryByText("New card holder")).not.toBeInTheDocument());
+  });
+
   it("clears filter inputs when Clear is clicked", async () => {
     const user = userEvent.setup();
     renderPage();

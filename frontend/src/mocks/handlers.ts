@@ -37,6 +37,15 @@ export const handlers = [
   http.get("/api/cardholders", () =>
     HttpResponse.json({ items: [], has_more: false, next_cursor: null })
   ),
+  http.post("/api/cardholders", () =>
+    HttpResponse.json({
+      id: 1,
+      name: null,
+      card_number: null,
+      transaction_count: 0,
+      total_amount: "0.00",
+    })
+  ),
   http.get("/api/category-trends", () => HttpResponse.json({ items: [] })),
   http.get("/api/budgets", () => HttpResponse.json({ items: [], month: "2024-01" })),
   http.get("/api/categories/all", () => HttpResponse.json({ items: [] })),
@@ -131,4 +140,15 @@ export const handlers = [
     })
   ),
   http.post("/api/alerts/:alertId/dismiss", () => HttpResponse.json({ ok: true })),
+  http.post("/api/simplefin/re-enrich-all", () =>
+    HttpResponse.json({ status: "processing", sync_count: 0 })
+  ),
+  http.get("/api/atm-report", () =>
+    HttpResponse.json({
+      transaction_count: 0,
+      total_charged: "0",
+      total_fees: "0",
+      transactions: [],
+    })
+  ),
 ];

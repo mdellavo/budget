@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { listCardHolders, updateCardHolder } from "../api/client";
+import { createCardHolder, listCardHolders, updateCardHolder } from "../api/client";
 import HelpIcon from "../components/HelpIcon";
 import type { CardHolderFilters } from "../api/client";
 import type { CardHolderItem } from "../types";
@@ -217,6 +217,103 @@ function EditModal({
 }
 
 // ---------------------------------------------------------------------------
+// Create modal
+// ---------------------------------------------------------------------------
+function CreateModal({
+  onCreated,
+  onClose,
+}: {
+  onCreated: (ch: CardHolderItem) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [cardNumber, setCardNumber] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const ch = await createCardHolder({
+        name: name.trim() || null,
+        card_number: cardNumber.trim() || null,
+      });
+      onCreated(ch);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Create failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-lg shadow-xl w-full max-w-sm mx-4 p-6"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between mb-4">
+          <h2 className="text-lg font-semibold text-gray-900">New card holder</h2>
+          <button
+            onClick={onClose}
+            className="text-gray-400 hover:text-gray-600 ml-4 text-xl leading-none"
+          >
+            &times;
+          </button>
+        </div>
+
+        <form onSubmit={handleSave} className="space-y-4">
+          <div>
+            <label className="block text-xs text-gray-500 font-medium mb-1">Card Number</label>
+            <input
+              type="text"
+              value={cardNumber}
+              onChange={(e) => setCardNumber(e.target.value)}
+              placeholder="e.g. 1234"
+              className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-gray-500 font-medium mb-1">Name / Label</label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Alice's card"
+              className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          {error && <p className="text-red-600 text-xs">{error}</p>}
+
+          <div className="flex gap-2 justify-end pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-1.5 text-sm border border-gray-300 text-gray-700 rounded hover:bg-gray-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {saving ? "Saving…" : "Create"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Main page
 // ---------------------------------------------------------------------------
 export default function CardHoldersPage() {
@@ -233,6 +330,7 @@ export default function CardHoldersPage() {
 
   const [detailsCardholder, setDetailsCardholder] = useState<CardHolderItem | null>(null);
   const [editCardholder, setEditCardholder] = useState<CardHolderItem | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
 
   const fetchFirstPage = useCallback(
     async (formFilters: FormFilters, sb: SortKey, sd: "asc" | "desc") => {
@@ -303,6 +401,11 @@ export default function CardHoldersPage() {
     setAppliedFilters(EMPTY_FILTERS);
   }
 
+  function handleCreated(ch: CardHolderItem) {
+    setPages((prev) => (prev.length > 0 ? [[ch, ...prev[0]], ...prev.slice(1)] : [[ch]]));
+    setShowCreate(false);
+  }
+
   function handleSaved(updated: CardHolderItem) {
     setPages((prev) => prev.map((page) => page.map((ch) => (ch.id === updated.id ? updated : ch))));
     if (detailsCardholder?.id === updated.id) setDetailsCardholder(updated);
@@ -328,6 +431,12 @@ export default function CardHoldersPage() {
             Track spending by individual cardholder on shared accounts.
           </p>
         </div>
+        <button
+          onClick={() => setShowCreate(true)}
+          className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded hover:bg-indigo-700"
+        >
+          + New cardholder
+        </button>
       </div>
 
       {/* Filter bar */}
@@ -531,6 +640,7 @@ export default function CardHoldersPage() {
           onClose={() => setEditCardholder(null)}
         />
       )}
+      {showCreate && <CreateModal onCreated={handleCreated} onClose={() => setShowCreate(false)} />}
     </div>
   );
 }

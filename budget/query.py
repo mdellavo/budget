@@ -591,6 +591,21 @@ class CardHolderQueries:
         cache[card_number] = ch.id
         return ch.id
 
+    async def create(self, name: str | None, card_number: str | None) -> CardHolder:
+        if card_number:
+            stmt = select(CardHolder).where(
+                CardHolder.user_id == self.user_id,
+                CardHolder.card_number == card_number,
+            )
+            if (await self.db.execute(stmt)).scalar_one_or_none():
+                raise ValueError(
+                    f"A card holder with card number '{card_number}' already exists"
+                )
+        ch = CardHolder(card_number=card_number, name=name, user_id=self.user_id)
+        self.db.add(ch)
+        await self.db.flush()
+        return ch
+
     async def get_with_stats(self, cardholder_id: int) -> Row | None:  # type: ignore[return]
         txn_count_expr = (
             select(func.count(Transaction.id))
@@ -2033,6 +2048,73 @@ class TransactionQueries:
                     pairs_linked += 1
 
         return pairs_linked
+
+
+class AtmReportQueries:
+    """Report: ATM transactions that contain a surcharge (non-round amounts)."""
+
+    def __init__(self, db: AsyncSession, user_id: int | None = None) -> None:
+        self.db = db
+        self.user_id = user_id
+
+    def _user_filter(self) -> list:
+        base: list = [Transaction.is_excluded == False]  # noqa: E712
+        if self.user_id is not None:
+            base.append(Transaction.user_id == self.user_id)
+        return base
+
+    async def get_report(
+        self,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ) -> dict:
+        """Return fee-bearing ATM transactions and totals for the given period.
+
+        A transaction is considered to have a fee when its absolute amount is
+        not a round multiple of $10 (e.g. $23.50 = $20 withdrawal + $3.50 fee).
+        The fee portion is abs(amount) % 10.
+        """
+        filters: list = [
+            *self._user_filter(),
+            Transaction.payment_channel == "atm",
+        ]
+        if date_from:
+            filters.append(Transaction.date >= date_from)
+        if date_to:
+            filters.append(Transaction.date <= date_to)
+
+        stmt = select(Transaction).where(*filters).order_by(Transaction.date.desc())
+        rows = (await self.db.execute(stmt)).scalars().all()
+
+        fee_txns = []
+        total_fees = Decimal(0)
+        total_charged = Decimal(0)
+        five = Decimal("5")
+
+        for tx in rows:
+            abs_amount = abs(tx.amount)
+            remainder = abs_amount % five
+            if remainder != 0:
+                withdrawal = abs_amount - remainder
+                fee_txns.append(
+                    {
+                        "id": tx.id,
+                        "date": str(tx.date),
+                        "description": tx.description,
+                        "amount": str(tx.amount),
+                        "withdrawal": str(-withdrawal),
+                        "fee": str(remainder),
+                    }
+                )
+                total_fees += remainder
+                total_charged += abs_amount
+
+        return {
+            "transaction_count": len(fee_txns),
+            "total_charged": str(total_charged),
+            "total_fees": str(total_fees),
+            "transactions": fee_txns,
+        }
 
 
 class BudgetQueries:

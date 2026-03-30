@@ -27,6 +27,7 @@ const NAV_GROUPS = [
       { to: "/tags", label: "Tags", icon: "🔖" },
       { to: "/transfers", label: "Transfers", icon: "↔" },
       { to: "/low-confidence", label: "Low Confidence", icon: "?" },
+      { to: "/atm-report", label: "ATM Fees", icon: "🏧" },
     ],
   },
   {

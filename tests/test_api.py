@@ -11,7 +11,7 @@ from decimal import Decimal
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -20,6 +20,7 @@ from budget.jobs import _run_enrichment, parse_amount, parse_date
 from budget.main import _classify_gap
 from budget.models import (
     Account,
+    CardHolder,
     CsvImport,
     SimplefinConnection,
     SimplefinSync,
@@ -1157,6 +1158,32 @@ class TestCardHolders:
         assert len(items) == 1
         assert items[0]["name"] == "Alice"
 
+    async def test_create_cardholder(self, client):
+        r = await client.post(
+            "/cardholders", json={"name": "Alice", "card_number": "1234"}
+        )
+        assert r.status_code == 200
+        data = r.json()
+        assert data["name"] == "Alice"
+        assert data["card_number"] == "1234"
+        assert data["transaction_count"] == 0
+        assert float(data["total_amount"]) == 0.0
+
+    async def test_create_cardholder_duplicate_card_number(
+        self, client, make_cardholder
+    ):
+        await make_cardholder(card_number="1234")
+        r = await client.post(
+            "/cardholders", json={"name": "Bob", "card_number": "1234"}
+        )
+        assert r.status_code == 409
+
+    async def test_create_cardholder_null_card_number(self, client):
+        r1 = await client.post("/cardholders", json={"name": "Alice"})
+        r2 = await client.post("/cardholders", json={"name": "Bob"})
+        assert r1.status_code == 200
+        assert r2.status_code == 200
+
     async def test_patch_cardholder(self, client, make_cardholder):
         ch = await make_cardholder("1234", name="Old Name")
         r = await client.patch(
@@ -1736,6 +1763,264 @@ class TestRunEnrichment:
             txs = result.scalars().all()
             assert len(txs) == 1
             assert txs[0].raw_description is None
+
+        await eng.dispose()
+
+    async def test_creates_cardholder_when_card_number_present(self, mocker):
+        eng = await self._setup_db()
+        factory = async_sessionmaker(
+            bind=eng, class_=AsyncSession, expire_on_commit=False
+        )
+        mocker.patch("budget.jobs.AsyncSessionLocal", factory)
+        mocker.patch(
+            "budget.jobs.enricher._enrich_batch",
+            return_value=(
+                [
+                    {
+                        "index": 0,
+                        "description": "Netflix",
+                        "merchant_name": None,
+                        "merchant_location": None,
+                        "category": None,
+                        "subcategory": None,
+                        "is_recurring": True,
+                        "card_number": "9876",
+                    }
+                ],
+                0,
+                0,
+            ),
+        )
+
+        async with factory() as session:
+            acct = Account(name="Checking", user_id=1)
+            session.add(acct)
+            await session.flush()
+            ci = CsvImport(
+                user_id=1,
+                account_id=acct.id,
+                filename="test.csv",
+                row_count=1,
+                enriched_rows=0,
+                status="in-progress",
+            )
+            session.add(ci)
+            await session.commit()
+            account_id, ci_id = acct.id, ci.id
+
+        await _run_enrichment(
+            enrich_input=[
+                {
+                    "index": 0,
+                    "description": "NETFLIX.COM",
+                    "amount": "-15.99",
+                    "date": "2024-01-15",
+                }
+            ],
+            rows=[
+                {"Date": "2024-01-15", "Amount": "-15.99", "Description": "NETFLIX.COM"}
+            ],
+            date_col="Date",
+            amount_col="Amount",
+            desc_col="Description",
+            account_id=account_id,
+            csv_import_id=ci_id,
+            user_id=1,
+        )
+
+        async with factory() as session:
+            tx = (
+                await session.execute(
+                    select(Transaction).where(Transaction.account_id == account_id)
+                )
+            ).scalar_one()
+            assert tx.cardholder_id is not None
+
+            ch = await session.get(CardHolder, tx.cardholder_id)
+            assert ch is not None
+            assert ch.card_number == "9876"
+
+        await eng.dispose()
+
+    async def test_reuses_cardholder_for_same_card_number(self, mocker):
+        eng = await self._setup_db()
+        factory = async_sessionmaker(
+            bind=eng, class_=AsyncSession, expire_on_commit=False
+        )
+        mocker.patch("budget.jobs.AsyncSessionLocal", factory)
+        mocker.patch(
+            "budget.jobs.enricher._enrich_batch",
+            return_value=(
+                [
+                    {
+                        "index": 0,
+                        "description": "Netflix",
+                        "merchant_name": None,
+                        "merchant_location": None,
+                        "category": None,
+                        "subcategory": None,
+                        "is_recurring": False,
+                        "card_number": "1234",
+                    },
+                    {
+                        "index": 1,
+                        "description": "Spotify",
+                        "merchant_name": None,
+                        "merchant_location": None,
+                        "category": None,
+                        "subcategory": None,
+                        "is_recurring": False,
+                        "card_number": "1234",
+                    },
+                ],
+                0,
+                0,
+            ),
+        )
+
+        async with factory() as session:
+            acct = Account(name="Checking", user_id=1)
+            session.add(acct)
+            await session.flush()
+            ci = CsvImport(
+                user_id=1,
+                account_id=acct.id,
+                filename="test.csv",
+                row_count=2,
+                enriched_rows=0,
+                status="in-progress",
+            )
+            session.add(ci)
+            await session.commit()
+            account_id, ci_id = acct.id, ci.id
+
+        await _run_enrichment(
+            enrich_input=[
+                {
+                    "index": 0,
+                    "description": "NETFLIX.COM",
+                    "amount": "-15.99",
+                    "date": "2024-01-15",
+                },
+                {
+                    "index": 1,
+                    "description": "SPOTIFY",
+                    "amount": "-9.99",
+                    "date": "2024-01-16",
+                },
+            ],
+            rows=[
+                {
+                    "Date": "2024-01-15",
+                    "Amount": "-15.99",
+                    "Description": "NETFLIX.COM",
+                },
+                {"Date": "2024-01-16", "Amount": "-9.99", "Description": "SPOTIFY"},
+            ],
+            date_col="Date",
+            amount_col="Amount",
+            desc_col="Description",
+            account_id=account_id,
+            csv_import_id=ci_id,
+            user_id=1,
+        )
+
+        async with factory() as session:
+            txs = (
+                (
+                    await session.execute(
+                        select(Transaction).where(Transaction.account_id == account_id)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            assert len(txs) == 2
+            assert txs[0].cardholder_id == txs[1].cardholder_id
+
+            cardholders = (
+                (
+                    await session.execute(
+                        select(CardHolder).where(CardHolder.user_id == 1)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            assert len(cardholders) == 1
+            assert cardholders[0].card_number == "1234"
+
+        await eng.dispose()
+
+    async def test_no_cardholder_when_card_number_absent(self, mocker):
+        eng = await self._setup_db()
+        factory = async_sessionmaker(
+            bind=eng, class_=AsyncSession, expire_on_commit=False
+        )
+        mocker.patch("budget.jobs.AsyncSessionLocal", factory)
+        mocker.patch(
+            "budget.jobs.enricher._enrich_batch",
+            return_value=(
+                [
+                    {
+                        "index": 0,
+                        "description": "Coffee",
+                        "merchant_name": None,
+                        "merchant_location": None,
+                        "category": None,
+                        "subcategory": None,
+                        "is_recurring": False,
+                        "card_number": None,
+                    }
+                ],
+                0,
+                0,
+            ),
+        )
+
+        async with factory() as session:
+            acct = Account(name="Checking", user_id=1)
+            session.add(acct)
+            await session.flush()
+            ci = CsvImport(
+                user_id=1,
+                account_id=acct.id,
+                filename="test.csv",
+                row_count=1,
+                enriched_rows=0,
+                status="in-progress",
+            )
+            session.add(ci)
+            await session.commit()
+            account_id, ci_id = acct.id, ci.id
+
+        await _run_enrichment(
+            enrich_input=[
+                {
+                    "index": 0,
+                    "description": "STARBUCKS",
+                    "amount": "-5.00",
+                    "date": "2024-01-15",
+                }
+            ],
+            rows=[
+                {"Date": "2024-01-15", "Amount": "-5.00", "Description": "STARBUCKS"}
+            ],
+            date_col="Date",
+            amount_col="Amount",
+            desc_col="Description",
+            account_id=account_id,
+            csv_import_id=ci_id,
+            user_id=1,
+        )
+
+        async with factory() as session:
+            tx = (
+                await session.execute(
+                    select(Transaction).where(Transaction.account_id == account_id)
+                )
+            ).scalar_one()
+            assert tx.cardholder_id is None
 
         await eng.dispose()
 
@@ -4149,7 +4434,8 @@ class TestSimplefinRoutes:
 
         r = await client.delete("/simplefin/connection")
         assert r.status_code == 204
-        mock_sched.cancel.assert_called_once_with("test-job-id-abc123")
+        # The sweep may also cancel ghost jobs from Redis; verify the tracked job was cancelled
+        mock_sched.cancel.assert_any_call("test-job-id-abc123")
 
     async def test_patch_connection_updates_interval(self, client, mocker):
         mock_sched = self._mock_scheduler(mocker)
@@ -4262,6 +4548,108 @@ class TestSimplefinRoutes:
         assert data["auto_sync_enabled"] is True
         assert data["next_run_at"] == "2026-03-23T12:00:00+00:00"
 
+    async def test_startup_sweep_registers_one_job_per_active_connection(self, mocker):
+        """Lifespan startup: sweep ghosts + re-register exactly one job per active conn."""
+        mock_sched = self._mock_scheduler(mocker)
+
+        # Build an isolated in-memory DB with one active connection
+        eng = create_async_engine(
+            "sqlite+aiosqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        async with eng.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        factory = async_sessionmaker(
+            bind=eng, class_=AsyncSession, expire_on_commit=False
+        )
+        mocker.patch("budget.main.AsyncSessionLocal", factory)
+
+        async with factory() as db:
+            sfconn = SimplefinConnection(
+                user_id=1,
+                access_url="https://example.com",
+                sync_interval_hours=12,
+                auto_sync_enabled=True,
+                scheduled_job_id="old-ghost-job-id",
+            )
+            db.add(sfconn)
+            await db.commit()
+
+        # Reproduce the lifespan startup logic
+        from budget.main import (
+            _cancel_all_simplefin_schedules,
+            _schedule_simplefin_sync,
+        )
+
+        _cancel_all_simplefin_schedules(tracked_job_id="old-ghost-job-id")
+        async with factory() as db:
+            conns = (
+                (
+                    await db.execute(
+                        select(SimplefinConnection).where(
+                            SimplefinConnection.auto_sync_enabled == True  # noqa: E712
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for conn in conns:
+                _schedule_simplefin_sync(
+                    conn.id, conn.user_id, conn.sync_interval_hours
+                )
+
+        # Exactly one fresh job scheduled for the one active connection
+        assert mock_sched.schedule.call_count == 1
+        # The old ghost job was cancelled
+        mock_sched.cancel.assert_any_call("old-ghost-job-id")
+
+        await eng.dispose()
+
+    async def test_scheduled_sync_skips_if_synced_too_recently(self, mocker):
+        """Rate-limit guard: job must not run if last_synced_at < 80% of interval."""
+        from datetime import datetime, timedelta
+
+        from budget.jobs import _run_scheduled_simplefin_sync
+
+        eng = create_async_engine(
+            "sqlite+aiosqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        async with eng.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+        factory = async_sessionmaker(
+            bind=eng, class_=AsyncSession, expire_on_commit=False
+        )
+        mocker.patch("budget.jobs.AsyncSessionLocal", factory)
+
+        # Insert a SimplefinConnection synced only 1 hour ago (interval=12h)
+        async with factory() as db:
+            sfconn = SimplefinConnection(
+                user_id=1,
+                access_url="https://example.com",
+                sync_interval_hours=12,
+                auto_sync_enabled=True,
+                last_synced_at=datetime.utcnow() - timedelta(hours=1),
+            )
+            db.add(sfconn)
+            await db.commit()
+            conn_id = sfconn.id
+
+        await _run_scheduled_simplefin_sync(conn_id, user_id=1)
+
+        # No SimplefinSync should have been created — sync was skipped
+        async with factory() as db:
+            from budget.models import SimplefinSync
+
+            count = await db.scalar(select(func.count()).select_from(SimplefinSync))
+            assert count == 0
+
+        await eng.dispose()
+
 
 # ---------------------------------------------------------------------------
 # Forecast
@@ -4313,3 +4701,150 @@ class TestForecast:
         cm = r.json()["current_month"]
         assert cm["fixed_categories"] == []
         assert cm["variable_categories"] == []
+
+
+# ---------------------------------------------------------------------------
+# ATM Report
+# ---------------------------------------------------------------------------
+
+
+class TestAtmReport:
+    async def test_empty_returns_zero_totals(self, client):
+        r = await client.get("/atm-report")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["transaction_count"] == 0
+        assert float(data["total_fees"]) == 0.0
+        assert float(data["total_charged"]) == 0.0
+        assert data["transactions"] == []
+
+    async def test_round_atm_excluded(self, client, make_account, make_transaction):
+        acct = await make_account()
+        # Round ATM withdrawal — no fee
+        await make_transaction(
+            acct.id,
+            amount=Decimal("-20.00"),
+            payment_channel="atm",
+            txn_date=date.today(),
+        )
+        r = await client.get("/atm-report?period=all")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["transaction_count"] == 0
+        assert data["transactions"] == []
+
+    async def test_non_round_atm_included(self, client, make_account, make_transaction):
+        acct = await make_account()
+        await make_transaction(
+            acct.id,
+            amount=Decimal("-23.50"),
+            description="ATM SURCHARGE",
+            payment_channel="atm",
+            txn_date=date.today(),
+        )
+        r = await client.get("/atm-report?period=all")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["transaction_count"] == 1
+        assert float(data["total_fees"]) == 3.50
+        assert float(data["total_charged"]) == 23.50
+        row = data["transactions"][0]
+        assert row["description"] == "ATM SURCHARGE"
+        assert float(row["fee"]) == 3.50
+        assert float(row["withdrawal"]) == -20.00
+
+    async def test_non_atm_excluded(self, client, make_account, make_transaction):
+        acct = await make_account()
+        # Non-round purchase — not ATM channel, must be excluded
+        await make_transaction(
+            acct.id,
+            amount=Decimal("-13.50"),
+            payment_channel="purchase",
+            txn_date=date.today(),
+        )
+        r = await client.get("/atm-report?period=all")
+        assert r.status_code == 200
+        assert r.json()["transaction_count"] == 0
+
+    async def test_period_mtd_filters_correctly(
+        self, client, make_account, make_transaction
+    ):
+        acct = await make_account()
+        today = date.today()
+        # This month
+        await make_transaction(
+            acct.id,
+            amount=Decimal("-22.50"),
+            payment_channel="atm",
+            txn_date=today,
+        )
+        # Last month
+        if today.month == 1:
+            last_month = today.replace(year=today.year - 1, month=12, day=1)
+        else:
+            last_month = today.replace(month=today.month - 1, day=1)
+        await make_transaction(
+            acct.id,
+            amount=Decimal("-21.50"),
+            payment_channel="atm",
+            txn_date=last_month,
+        )
+        r = await client.get("/atm-report?period=mtd")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["transaction_count"] == 1
+        assert float(data["total_fees"]) == 2.50
+
+    async def test_period_ytd_filters_correctly(
+        self, client, make_account, make_transaction
+    ):
+        acct = await make_account()
+        today = date.today()
+        # This year
+        await make_transaction(
+            acct.id,
+            amount=Decimal("-23.50"),
+            payment_channel="atm",
+            txn_date=today,
+        )
+        # Last year
+        last_year = today.replace(year=today.year - 1)
+        await make_transaction(
+            acct.id,
+            amount=Decimal("-21.50"),
+            payment_channel="atm",
+            txn_date=last_year,
+        )
+        r = await client.get("/atm-report?period=ytd")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["transaction_count"] == 1
+        assert float(data["total_fees"]) == 3.50
+
+    async def test_multiple_of_5_excluded(self, client, make_account, make_transaction):
+        """$25.00 is a multiple of $5 — pure withdrawal, no fee."""
+        acct = await make_account()
+        await make_transaction(
+            acct.id,
+            amount=Decimal("-25.00"),
+            payment_channel="atm",
+            txn_date=date.today(),
+        )
+        r = await client.get("/atm-report?period=all")
+        assert r.status_code == 200
+        assert r.json()["transaction_count"] == 0
+
+    async def test_multiple_of_5_not_multiple_of_10_excluded(
+        self, client, make_account, make_transaction
+    ):
+        """$35.00 is a multiple of $5 but not $10 — still excluded (no surcharge)."""
+        acct = await make_account()
+        await make_transaction(
+            acct.id,
+            amount=Decimal("-35.00"),
+            payment_channel="atm",
+            txn_date=date.today(),
+        )
+        r = await client.get("/atm-report?period=all")
+        assert r.status_code == 200
+        assert r.json()["transaction_count"] == 0

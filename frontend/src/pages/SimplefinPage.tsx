@@ -8,6 +8,7 @@ import {
   getSimplefinSyncProgress,
   listSimplefinAccounts,
   listSimplefinSyncs,
+  reEnrichAllSimplefin,
   reEnrichSimplefinSync,
   resetSimplefinCursor,
   setSimplefinAccountSyncEnabled,
@@ -51,6 +52,7 @@ export default function SimplefinPage() {
   const [accounts, setAccounts] = useState<SimplefinAccount[]>([]);
   const [toggling, setToggling] = useState<Set<number>>(new Set());
   const [reEnriching, setReEnriching] = useState<Set<number>>(new Set());
+  const [reEnrichingAll, setReEnrichingAll] = useState(false);
   const [resettingCursor, setResettingCursor] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -201,6 +203,24 @@ export default function SimplefinPage() {
     } catch (err) {
       setSyncing(false);
       alert(String(err));
+    }
+  }
+
+  async function handleReEnrichAll() {
+    if (
+      !confirm(
+        "Re-enrich all SimpleFIN transactions? This will re-run AI enrichment for every sync."
+      )
+    )
+      return;
+    setReEnrichingAll(true);
+    try {
+      await reEnrichAllSimplefin();
+      setSyncing(true);
+    } catch (err) {
+      alert(String(err));
+    } finally {
+      setReEnrichingAll(false);
     }
   }
 
@@ -417,6 +437,14 @@ export default function SimplefinPage() {
                   className="text-sm text-gray-500 hover:text-gray-700 disabled:opacity-50"
                 >
                   {resettingCursor ? "Resetting…" : "Reset sync window"}
+                </button>
+                <button
+                  onClick={handleReEnrichAll}
+                  disabled={reEnrichingAll || syncing}
+                  title="Re-run AI enrichment for all SimpleFIN transactions"
+                  className="text-sm text-gray-500 hover:text-indigo-600 disabled:opacity-50"
+                >
+                  {reEnrichingAll ? "Re-enriching…" : "Re-enrich all"}
                 </button>
                 <button
                   onClick={handleDisconnect}

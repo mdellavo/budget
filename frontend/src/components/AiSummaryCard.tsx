@@ -89,7 +89,7 @@ export default function AiSummaryCard({
             <div>
               <p className="text-xs font-semibold text-gray-600 uppercase mb-1">Key Insights</p>
               <ul className="space-y-1">
-                {summary.insights.map((insight, i) => (
+                {(summary.insights ?? []).map((insight, i) => (
                   <li key={i} className="text-sm text-gray-700 flex gap-2">
                     <span className="text-indigo-400 mt-0.5">•</span>
                     <ReactMarkdown components={mdComponents}>{insight}</ReactMarkdown>
@@ -100,7 +100,7 @@ export default function AiSummaryCard({
             <div>
               <p className="text-xs font-semibold text-gray-600 uppercase mb-1">Recommendations</p>
               <ul className="space-y-1">
-                {summary.recommendations.map((rec, i) => (
+                {(summary.recommendations ?? []).map((rec, i) => (
                   <li key={i} className="text-sm text-gray-700 flex gap-2">
                     <span className="text-indigo-400 mt-0.5">→</span>
                     <ReactMarkdown components={mdComponents}>{rec}</ReactMarkdown>

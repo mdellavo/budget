@@ -38,6 +38,7 @@ A personal finance app that imports bank/credit card CSVs, auto-categorizes tran
 - **Alerts page** — unified feed (Reports → Alerts) combining Claude's suspicious flags and all pattern-based anomalies; filter by alert type or date range; dismiss individual alerts or suppress an entire merchant
 - **Forecast page** — end-of-month spend projections by category (70% current pace + 30% 3-month historical average, with budget over/under highlighted), plus a 3-month rolling cash flow forecast broken down into recurring fixed items and variable category averages
 - **Low Confidence Review page** — dedicated report listing all transactions with confidence score < 60, sorted worst-first; select rows and click Re-enrich to get fresh classifications
+- **ATM Fee Report** — identifies ATM transactions with embedded surcharges (non-round amounts) and totals the fee portion across month-to-date, year-to-date, and all-time periods
 - Filter bar with autocomplete for merchant, category, subcategory, account, cardholder, and tag fields
 - Natural-language search — type a plain-English query (e.g. "coffee shops last month") and Claude translates it to filter parameters
 - Click any row to view and edit transaction details inline: merchant, category, subcategory, description, notes, cardholder
