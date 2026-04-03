@@ -17,6 +17,7 @@ const BASE_TX: TransactionItem = {
   merchant: null,
   merchant_id: null,
   merchant_website: null,
+  merchant_location: null,
   category: null,
   subcategory: null,
   notes: null,

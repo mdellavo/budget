@@ -4848,3 +4848,108 @@ class TestAtmReport:
         r = await client.get("/atm-report?period=all")
         assert r.status_code == 200
         assert r.json()["transaction_count"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Google Places enrichment
+# ---------------------------------------------------------------------------
+
+
+class TestMerchantPlacesEnrichment:
+    async def test_enrich_places_returns_queued(self, client, make_account, mocker):
+        mocker.patch("budget.main._enrichment_queue.enqueue")
+        # Non-existent merchant returns 404
+        r = await client.post("/merchants/999999/enrich-places")
+        assert r.status_code == 404
+
+    async def test_enrich_places_queues_job(self, client, make_merchant, mocker):
+        mock_enqueue = mocker.patch("budget.main._enrichment_queue.enqueue")
+        merchant = await make_merchant("Starbucks", "Seattle, WA")
+        r = await client.post(f"/merchants/{merchant.id}/enrich-places")
+        assert r.status_code == 200
+        assert r.json() == {"status": "queued"}
+        mock_enqueue.assert_called_once()
+
+    async def test_places_job_skips_if_no_api_key(self, mocker):
+        import os
+
+        from budget.jobs import _run_enrich_merchant_places
+
+        mocker.patch.dict(os.environ, {"GOOGLE_PLACES_API_KEY": ""}, clear=False)
+        mock_post = mocker.patch("requests.post")
+        # Should complete without error (merchant not found but no API key short-circuits)
+        await _run_enrich_merchant_places(999999, None)
+        mock_post.assert_not_called()
+
+    async def test_places_job_updates_merchant(self, engine, make_merchant, mocker):
+        import os
+
+        from budget.jobs import _run_enrich_merchant_places
+
+        mocker.patch.dict(
+            os.environ, {"GOOGLE_PLACES_API_KEY": "test-key"}, clear=False
+        )
+
+        class _MockResp:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {
+                    "places": [
+                        {
+                            "id": "ChIJ_test_123",
+                            "displayName": {"text": "CVS Pharmacy"},
+                            "formattedAddress": "100 Main St, Cherry Hill, NJ 08003",
+                            "nationalPhoneNumber": "(856) 555-1234",
+                            "websiteUri": "https://www.cvs.com/",
+                            "types": ["pharmacy", "health"],
+                        }
+                    ]
+                }
+
+        mocker.patch("budget.places.requests.post", return_value=_MockResp())
+        merchant = await make_merchant("CVS", "Cherry Hill, NJ")
+        factory = async_sessionmaker(
+            bind=engine, class_=AsyncSession, expire_on_commit=False
+        )
+        mocker.patch("budget.jobs.AsyncSessionLocal", factory)
+        await _run_enrich_merchant_places(merchant.id, None)
+
+        async with factory() as db:
+            from budget.models import Merchant
+
+            updated = await db.get(Merchant, merchant.id)
+            assert updated is not None
+            assert updated.place_id == "ChIJ_test_123"
+            assert updated.formatted_address == "100 Main St, Cherry Hill, NJ 08003"
+            assert updated.phone == "(856) 555-1234"
+            assert updated.place_fetched_at is not None
+
+    async def test_places_job_skips_recent_fetch(self, engine, make_merchant, mocker):
+        import os
+        from datetime import datetime, timedelta
+
+        from budget.jobs import _run_enrich_merchant_places
+
+        mocker.patch.dict(
+            os.environ, {"GOOGLE_PLACES_API_KEY": "test-key"}, clear=False
+        )
+        mock_post = mocker.patch("budget.places.requests.post")
+
+        merchant = await make_merchant("Target", "Voorhees, NJ")
+        factory = async_sessionmaker(
+            bind=engine, class_=AsyncSession, expire_on_commit=False
+        )
+        mocker.patch("budget.jobs.AsyncSessionLocal", factory)
+
+        # Set place_fetched_at to 1 day ago (< 30 day threshold)
+        async with factory() as db:
+            from budget.models import Merchant
+
+            m = await db.get(Merchant, merchant.id)
+            m.place_fetched_at = datetime.utcnow() - timedelta(days=1)
+            await db.commit()
+
+        await _run_enrich_merchant_places(merchant.id, None)
+        mock_post.assert_not_called()

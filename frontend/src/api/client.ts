@@ -213,6 +213,15 @@ export async function updateMerchant(id: number, body: MerchantUpdateBody): Prom
   );
 }
 
+export async function enrichMerchantPlaces(id: number): Promise<{ status: string }> {
+  return handleResponse<{ status: string }>(
+    await fetch(`${BASE}/merchants/${id}/enrich-places`, {
+      method: "POST",
+      headers: authHeaders(),
+    })
+  );
+}
+
 export async function listMerchants(filters: MerchantFilters = {}): Promise<MerchantsResponse> {
   const params = new URLSearchParams();
   for (const [key, val] of Object.entries(filters)) {

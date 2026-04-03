@@ -127,8 +127,10 @@ A personal finance app that imports bank/credit card CSVs, auto-categorizes tran
 
 ### Merchants & Deduplication
 - Merchant list with logo, name, location, transaction count, and total spend
+- Merchants are unique by **name + location** — "CVS Cherry Hill" and "CVS Voorhees" are tracked separately; location is extracted automatically by Claude during enrichment
 - Edit a merchant's name, location, and website from the detail modal
 - **Merge duplicates** — Claude scans all merchants and groups likely duplicates (e.g. "Starbucks" and "STARBUCKS #0423"); review each group, set a canonical name, and merge in one click
+- **Google Places enrichment** — automatically looks up each new merchant in the Google Places API to fill in canonical address, phone number, and place type; a 📍 badge marks enriched merchants. Requires `GOOGLE_PLACES_API_KEY` in `.env`. Use the **Enrich** button in the merchant detail modal to trigger a fresh lookup for any merchant.
 
 ### Tags
 - Flexible labels attached to transactions — assigned automatically by Claude during enrichment or added manually via the edit modal
@@ -156,6 +158,7 @@ Copy `.env.example` to `.env` and fill in:
 | `ANTHROPIC_API_KEY` | Yes | Claude API key from [console.anthropic.com](https://console.anthropic.com) |
 | `SECRET_KEY` | Yes | Secret for JWT signing — generate with `python -c "import secrets; print(secrets.token_hex(32))"` |
 | `GOOGLE_CLIENT_ID` | No | Enables Google OAuth sign-in (see below) |
+| `GOOGLE_PLACES_API_KEY` | No | Enables Google Places merchant enrichment (address, phone, place type) |
 | `REDIS_URL` | No | Redis connection URL — defaults to `redis://localhost:6379`; set automatically by docker-compose |
 
 For the frontend, copy `frontend/.env.example` to `frontend/.env` (or set at build time):

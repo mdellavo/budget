@@ -6,6 +6,7 @@ from sqlalchemy import (
     Boolean,
     Column,
     Date,
+    DateTime,
     ForeignKey,
     Integer,
     Numeric,
@@ -165,8 +166,15 @@ class Merchant(Base):
     not_suspicious: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="0"
     )
+    place_id: Mapped[str | None] = mapped_column(String(200))
+    formatted_address: Mapped[str | None] = mapped_column(String(500))
+    phone: Mapped[str | None] = mapped_column(String(50))
+    google_types: Mapped[str | None] = mapped_column(String(500))
+    place_fetched_at: Mapped[datetime | None] = mapped_column(DateTime)
 
-    __table_args__ = (UniqueConstraint("user_id", "name"),)
+    # Uniqueness enforced by DB functional index managed by Alembic:
+    # UNIQUE(user_id, name, COALESCE(location, '')) — merchants with the same
+    # name but different locations are distinct.
 
     user: Mapped["User"] = relationship(back_populates="merchants")
     transactions: Mapped[list["Transaction"]] = relationship(back_populates="merchant")

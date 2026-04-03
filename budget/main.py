@@ -51,6 +51,7 @@ from .auth import create_access_token, get_current_user, verify_password
 from .database import AsyncSessionLocal, get_db
 from .jobs import (
     _clean_sfin_string,
+    enrich_merchant_places_job,
     run_enrichment_job,
     run_reenrichment_for_all_simplefin_job,
     run_reenrichment_for_sync_job,
@@ -1281,6 +1282,13 @@ def _merchant_row(merchant: Merchant, transaction_count: int, total_amount) -> d
         "not_suspicious": merchant.not_suspicious,
         "transaction_count": transaction_count,
         "total_amount": str(total_amount),
+        "place_id": merchant.place_id,
+        "formatted_address": merchant.formatted_address,
+        "phone": merchant.phone,
+        "google_types": merchant.google_types,
+        "place_fetched_at": (
+            merchant.place_fetched_at.isoformat() if merchant.place_fetched_at else None
+        ),
     }
 
 
@@ -1313,6 +1321,24 @@ class MerchantUpdate(BaseModel):
     location: str | None
     website: str | None = None
     not_suspicious: bool | None = None
+
+
+@app.post("/merchants/{merchant_id}/enrich-places")
+async def enrich_merchant_places(
+    merchant_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    mq = MerchantQueries(db, user_id=current_user.id)
+    merchant = await mq.get_by_id(merchant_id)
+    if merchant is None:
+        raise HTTPException(status_code=404, detail="Merchant not found")
+    merchant.place_fetched_at = None
+    await db.commit()
+    _enrichment_queue.enqueue(
+        enrich_merchant_places_job, merchant_id, current_user.id, job_timeout=60
+    )
+    return {"status": "queued"}
 
 
 @app.patch("/merchants/{merchant_id}")
@@ -2097,6 +2123,7 @@ def _serialize_tx(tx: Transaction, alerts: list | None = None) -> dict:
         "account": tx.account.name,
         "merchant_id": tx.merchant_id,
         "merchant": tx.merchant.name if tx.merchant else None,
+        "merchant_location": tx.merchant.location if tx.merchant else None,
         "merchant_website": tx.merchant.website if tx.merchant else None,
         "category": tx.subcategory.category.name if tx.subcategory else None,
         "subcategory": tx.subcategory.name if tx.subcategory else None,
@@ -2283,9 +2310,10 @@ async def re_enrich_transactions(
         mlocation = r.get("merchant_location")
         mwebsite = r.get("merchant_website")
         if mname:
-            tx.merchant_id = await mq.find_or_create_for_enrichment(
+            mid, _ = await mq.find_or_create_for_enrichment(
                 mname, mlocation, merchant_cache, mwebsite
             )
+            tx.merchant_id = mid
         else:
             tx.merchant_id = None
 

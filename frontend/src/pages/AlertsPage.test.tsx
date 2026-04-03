@@ -18,6 +18,7 @@ function makeTx(overrides: Partial<TransactionItem> = {}): TransactionItem {
     merchant_id: null,
     merchant: null,
     merchant_website: null,
+    merchant_location: null,
     category: "Cash",
     subcategory: null,
     notes: null,

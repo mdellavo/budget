@@ -150,7 +150,12 @@ Field rules:
   non-USD currency code (GBP, EUR, CAD, AUD, JPY…).
 - payment_channel: purchase|refund|fee|interest|p2p|atm|transfer|payroll
   purchase=card/ACH at merchant; fee=bank/service fee; atm=cash withdrawal (not ATM fee)
-- merchant_location: "City, ST" or "City, Country" only if explicitly in description; null otherwise.
+- merchant_location: Extract city/state from any place name, city code, state code, or ZIP code \
+  embedded in the description. Format "City, ST" (US) or "City, Country" (international). \
+  Common bank description patterns: "MERCHANT CITYNAME ST", "MERCHANT CITYNAME ZIP". \
+  Examples: "CVS CHERRY HILL 08003"→"Cherry Hill, NJ"; "TARGET VOORHEES NJ"→"Voorhees, NJ"; \
+  "STARBUCKS #4821 SEATTLE WA"→"Seattle, WA"; "AMAZON.COM"→null. \
+  Null only when no location info is present in the description.
 - merchant_website: Bare domain e.g. "netflix.com"; null if unknown.
 - actual_date: If the description contains a date in MM/DD format (e.g. "04/15" or "4/15"), \
   extract it as "MM/DD". Otherwise null. Used to correct posting delays on bank feeds.

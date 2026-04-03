@@ -66,6 +66,7 @@ class AnalyticsQueries:
                 Transaction.merchant_id,
                 Transaction.description,
                 Merchant.name.label("merchant_name"),
+                Merchant.location.label("merchant_location"),
                 Merchant.website.label("merchant_website"),
                 Category.name.label("category_name"),
                 Subcategory.name.label("subcategory_name"),
@@ -1440,42 +1441,33 @@ class MerchantQueries:
         location: str | None,
         cache: dict[str, tuple[int, bool]],
         website: str | None = None,
-    ) -> int:
-        if name not in cache:
+    ) -> tuple[int, bool]:
+        """Return (merchant_id, is_new). is_new=True when the merchant was just created."""
+        # Cache key includes location so same-name + different-location → different merchant
+        cache_key = f"{name}|||{location or ''}"
+        if cache_key not in cache:
             stmt = select(Merchant).where(Merchant.name == name)
+            if location:
+                stmt = stmt.where(Merchant.location == location)
+            else:
+                stmt = stmt.where(Merchant.location.is_(None))
             if self.user_id is not None:
                 stmt = stmt.where(Merchant.user_id == self.user_id)
-            res = await self.db.execute(stmt)
-            m = res.scalar_one_or_none()
+            m = (await self.db.execute(stmt)).scalar_one_or_none()
+            is_new = m is None
             if m is None:
                 m = Merchant(
                     name=name, location=location, website=website, user_id=self.user_id
                 )
                 self.db.add(m)
                 await self.db.flush()
-                cache[name] = (m.id, location is not None)
             else:
-                updates: dict = {}
-                if m.location is None and location is not None:
-                    m.location = location
-                    updates["location"] = location
+                # Location is now part of identity — only fill in missing website
                 if m.website is None and website is not None:
                     m.website = website
-                    updates["website"] = website
-                if updates:
                     await self.db.flush()
-                cache[name] = (m.id, m.location is not None)
-        else:
-            cached_id, has_location = cache[name]
-            if not has_location and location is not None:
-                await self.db.execute(
-                    update(Merchant)
-                    .where(Merchant.id == cached_id)
-                    .values(location=location)
-                )
-                await self.db.flush()
-                cache[name] = (cached_id, True)
-        return cache[name][0]
+            cache[cache_key] = (m.id, is_new)
+        return cache[cache_key]
 
     async def find_mixed_category_merchants(self) -> list[dict]:
         cond = [

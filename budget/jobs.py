@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json as _json
 import logging
+import os
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -76,9 +77,10 @@ async def _apply_enrichment_to_tx(
     """Apply a single enrichment result dict to a Transaction ORM object."""
     mname = r.get("merchant_name")
     if mname:
-        tx.merchant_id = await mq.find_or_create_for_enrichment(
+        mid, _ = await mq.find_or_create_for_enrichment(
             mname, r.get("merchant_location"), merchant_cache, r.get("merchant_website")
         )
+        tx.merchant_id = mid
     else:
         tx.merchant_id = None
 
@@ -291,10 +293,13 @@ async def _run_enrichment(
         cq = CategoryQueries(db, user_id=user_id)
         chq = CardHolderQueries(db, user_id=user_id)
         csq = CsvImportQueries(db, user_id=user_id)
-        merchant_cache: dict[str, tuple[int, bool]] = {}  # name → (id, has_location)
+        merchant_cache: dict[str, tuple[int, bool]] = (
+            {}
+        )  # "name|||location" → (id, is_new)
         category_cache: dict[str, int] = {}
         subcategory_cache: dict[tuple, int] = {}
         cardholder_cache: dict[str, int] = {}
+        new_merchant_ids: set[int] = set()
 
         for coro in asyncio.as_completed(tasks):
             try:
@@ -331,9 +336,11 @@ async def _run_enrichment(
 
                 merchant_id = None
                 if mname:
-                    merchant_id = await mq.find_or_create_for_enrichment(
+                    merchant_id, is_new = await mq.find_or_create_for_enrichment(
                         mname, mlocation, merchant_cache, mwebsite
                     )
+                    if is_new:
+                        new_merchant_ids.add(merchant_id)
 
                 category_id = None
                 if cname:
@@ -466,6 +473,7 @@ async def _run_enrichment(
             await AiSummaryCacheQueries(db, user_id=user_id).invalidate_all()
             await db.commit()
 
+    _enqueue_places_jobs(new_merchant_ids, user_id)
     logger.info("Background enrichment complete for csv_import_id=%d", csv_import_id)
 
 
@@ -563,7 +571,9 @@ async def _run_reenrichment_for_import(
         cq = CategoryQueries(db, user_id=user_id)
         chq = CardHolderQueries(db, user_id=user_id)
         csq = CsvImportQueries(db, user_id=user_id)
-        merchant_cache: dict[str, tuple[int, bool]] = {}
+        merchant_cache: dict[str, tuple[int, bool]] = (
+            {}
+        )  # "name|||location" → (id, is_new)
         category_cache: dict[str, int] = {}
         subcategory_cache: dict[tuple, int] = {}
         cardholder_cache: dict[str, int] = {}
@@ -716,7 +726,9 @@ async def _run_reenrichment_for_sync(sync_id: int, user_id: int | None = None) -
         mq = MerchantQueries(db, user_id=user_id)
         cq = CategoryQueries(db, user_id=user_id)
         sfq = SimplefinQueries(db, user_id=user_id)
-        merchant_cache: dict[str, tuple[int, bool]] = {}
+        merchant_cache: dict[str, tuple[int, bool]] = (
+            {}
+        )  # "name|||location" → (id, is_new)
         category_cache: dict[str, int] = {}
         subcategory_cache: dict[tuple, int] = {}
 
@@ -1172,7 +1184,9 @@ async def _run_simplefin_sync(
             cq = CategoryQueries(db, user_id=user_id)
             chq = CardHolderQueries(db, user_id=user_id)
             sfq = SimplefinQueries(db, user_id=user_id)
-            dup_merchant_cache: dict[str, tuple[int, bool]] = {}
+            dup_merchant_cache: dict[str, tuple[int, bool]] = (
+                {}
+            )  # "name|||location" → (id, is_new)
             dup_category_cache: dict[str, int] = {}
             dup_subcategory_cache: dict[tuple, int] = {}
             dup_cardholder_cache: dict[str, int] = {}
@@ -1212,7 +1226,7 @@ async def _run_simplefin_sync(
 
                     merchant_id = None
                     if mname:
-                        merchant_id = await mq.find_or_create_for_enrichment(
+                        merchant_id, _ = await mq.find_or_create_for_enrichment(
                             mname, mlocation, dup_merchant_cache, mwebsite
                         )
 
@@ -1284,10 +1298,13 @@ async def _run_simplefin_sync(
         chq = CardHolderQueries(db, user_id=user_id)
         sfq = SimplefinQueries(db, user_id=user_id)
         bq = EnrichmentBatchQueries(db, user_id=user_id)
-        merchant_cache: dict[str, tuple[int, bool]] = {}
+        merchant_cache: dict[str, tuple[int, bool]] = (
+            {}
+        )  # "name|||location" → (id, is_new)
         category_cache: dict[str, int] = {}
         subcategory_cache: dict[tuple, int] = {}
         cardholder_cache: dict[str, int] = {}
+        new_merchant_ids: set[int] = set()
 
         for coro in asyncio.as_completed(tasks):
             try:
@@ -1343,9 +1360,11 @@ async def _run_simplefin_sync(
 
                 merchant_id = None
                 if mname:
-                    merchant_id = await mq.find_or_create_for_enrichment(
+                    merchant_id, is_new = await mq.find_or_create_for_enrichment(
                         mname, mlocation, merchant_cache, mwebsite
                     )
+                    if is_new:
+                        new_merchant_ids.add(merchant_id)
 
                 category_id = None
                 if cname:
@@ -1449,6 +1468,7 @@ async def _run_simplefin_sync(
             await AiSummaryCacheQueries(db, user_id=user_id).invalidate_all()
             await db.commit()
 
+    _enqueue_places_jobs(new_merchant_ids, user_id)
     logger.info("SimpleFIN sync complete for sync_id=%d", sync_id)
 
 
@@ -1524,5 +1544,85 @@ def run_scheduled_simplefin_sync_job(
         logger.exception(
             "run_scheduled_simplefin_sync_job failed for connection_id=%d",
             connection_id,
+        )
+        raise
+
+
+def _enqueue_places_jobs(merchant_ids: set[int], user_id: int | None) -> None:
+    """Enqueue Google Places enrichment jobs for newly created merchants."""
+    if not merchant_ids:
+        return
+    try:
+        import redis  # type: ignore[import-untyped]
+        from rq import Queue as _Queue
+
+        _conn = redis.Redis.from_url(
+            os.environ.get("REDIS_URL", "redis://localhost:6379")
+        )
+        _q = _Queue("enrichment", connection=_conn)
+        for mid in merchant_ids:
+            _q.enqueue(enrich_merchant_places_job, mid, user_id, job_timeout=60)
+        logger.info("Enqueued %d Places enrichment job(s)", len(merchant_ids))
+    except Exception:
+        logger.warning("Failed to enqueue Places jobs", exc_info=True)
+
+
+async def _run_enrich_merchant_places(
+    merchant_id: int, user_id: int | None = None
+) -> None:
+    from .places import PlacesClient
+
+    client = PlacesClient()
+    if not client.is_configured():
+        logger.info("GOOGLE_PLACES_API_KEY not set; skipping Places enrichment")
+        return
+
+    from .models import Merchant
+
+    async with AsyncSessionLocal() as db:
+        merchant = await db.get(Merchant, merchant_id)
+        if merchant is None:
+            logger.info(
+                "merchant_id=%d not found, skipping Places enrichment", merchant_id
+            )
+            return
+
+        if merchant.place_fetched_at is not None:
+            age = datetime.utcnow() - merchant.place_fetched_at
+            if age.days < 30:
+                logger.info(
+                    "Skipping Places re-fetch for merchant_id=%d (fetched %d days ago)",
+                    merchant_id,
+                    age.days,
+                )
+                return
+
+        result = client.lookup(merchant.name, merchant.location)
+        if result is None:
+            merchant.place_fetched_at = datetime.utcnow()
+        else:
+            merchant.place_id = result["place_id"]
+            merchant.formatted_address = result["formatted_address"]
+            merchant.phone = result["phone"]
+            merchant.google_types = result["google_types"]
+            merchant.place_fetched_at = result["place_fetched_at"]
+            if merchant.website is None and result.get("website"):
+                merchant.website = result["website"]
+        await db.commit()
+        logger.info(
+            "Places enrichment complete for merchant_id=%d place_id=%s",
+            merchant_id,
+            merchant.place_id,
+        )
+
+
+def enrich_merchant_places_job(merchant_id: int, user_id: int | None = None) -> None:
+    _setup_worker_logging()
+    logger.info("enrich_merchant_places_job starting for merchant_id=%d", merchant_id)
+    try:
+        asyncio.run(_run_enrich_merchant_places(merchant_id, user_id))
+    except Exception:
+        logger.exception(
+            "enrich_merchant_places_job failed for merchant_id=%d", merchant_id
         )
         raise

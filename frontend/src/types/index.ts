@@ -28,6 +28,7 @@ export interface TransactionItem {
   account: string;
   merchant_id?: number | null;
   merchant: string | null;
+  merchant_location: string | null;
   merchant_website: string | null;
   category: string | null;
   subcategory: string | null;
@@ -97,6 +98,11 @@ export interface MerchantItem {
   not_suspicious: boolean;
   transaction_count: number;
   total_amount: string;
+  place_id: string | null;
+  formatted_address: string | null;
+  phone: string | null;
+  google_types: string | null;
+  place_fetched_at: string | null;
 }
 
 export interface MerchantsResponse {

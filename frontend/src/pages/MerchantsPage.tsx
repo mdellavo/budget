@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { useHasTransactions } from "../hooks/useHasTransactions";
-import { listMerchants, updateMerchant } from "../api/client";
+import { listMerchants, updateMerchant, enrichMerchantPlaces } from "../api/client";
 import HelpIcon from "../components/HelpIcon";
 import MerchantLogo from "../components/MerchantLogo";
 import type { MerchantFilters } from "../api/client";
@@ -42,6 +42,19 @@ function DetailsModal({
   onClose: () => void;
 }) {
   const { text, positive } = formatAmount(merchant.total_amount);
+  const [enrichQueued, setEnrichQueued] = useState(false);
+  const [enriching, setEnriching] = useState(false);
+
+  async function handleEnrich() {
+    setEnriching(true);
+    try {
+      await enrichMerchantPlaces(merchant.id);
+      setEnrichQueued(true);
+    } finally {
+      setEnriching(false);
+    }
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
@@ -54,7 +67,16 @@ function DetailsModal({
         <div className="flex items-start justify-between mb-4">
           <div className="flex items-center gap-3">
             <MerchantLogo website={merchant.website} name={merchant.name} size={40} />
-            <h2 className="text-lg font-semibold text-gray-900">{merchant.name}</h2>
+            <div>
+              <h2 className="text-lg font-semibold text-gray-900">
+                {merchant.name}
+                {merchant.place_id && (
+                  <span className="ml-1 text-base" title="Google Places verified">
+                    📍
+                  </span>
+                )}
+              </h2>
+            </div>
           </div>
           <button
             onClick={onClose}
@@ -71,6 +93,31 @@ function DetailsModal({
               {merchant.location ?? <span className="text-gray-400 italic">none</span>}
             </dd>
           </div>
+          {merchant.formatted_address && (
+            <div className="flex justify-between">
+              <dt className="text-gray-500">Address</dt>
+              <dd className="text-gray-800 text-right max-w-[60%]">
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(merchant.formatted_address)}${merchant.place_id ? `&query_place_id=${merchant.place_id}` : ""}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-indigo-600 hover:underline"
+                >
+                  {merchant.formatted_address}
+                </a>
+              </dd>
+            </div>
+          )}
+          {merchant.phone && (
+            <div className="flex justify-between">
+              <dt className="text-gray-500">Phone</dt>
+              <dd className="text-gray-800">
+                <a href={`tel:${merchant.phone}`} className="text-indigo-600 hover:underline">
+                  {merchant.phone}
+                </a>
+              </dd>
+            </div>
+          )}
           <div className="flex justify-between">
             <dt className="text-gray-500">Website</dt>
             <dd className="text-gray-800">
@@ -108,12 +155,25 @@ function DetailsModal({
           >
             View transactions →
           </Link>
-          <button
-            onClick={onEdit}
-            className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded hover:bg-indigo-700"
-          >
-            Edit
-          </button>
+          <div className="flex gap-2">
+            {enrichQueued ? (
+              <span className="px-3 py-1.5 text-sm text-green-600">Queued!</span>
+            ) : (
+              <button
+                onClick={handleEnrich}
+                disabled={enriching}
+                className="px-3 py-1.5 text-sm bg-gray-100 text-gray-700 rounded hover:bg-gray-200 disabled:opacity-50"
+              >
+                {enriching ? "..." : "Enrich"}
+              </button>
+            )}
+            <button
+              onClick={onEdit}
+              className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded hover:bg-indigo-700"
+            >
+              Edit
+            </button>
+          </div>
         </div>
       </div>
     </div>

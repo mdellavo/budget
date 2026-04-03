@@ -1405,7 +1405,12 @@ export default function TransactionsPage() {
                             name={row.merchant}
                             size={16}
                           />
-                          {row.merchant}
+                          <div>
+                            <div>{row.merchant}</div>
+                            {row.merchant_location && (
+                              <div className="text-xs text-gray-400">{row.merchant_location}</div>
+                            )}
+                          </div>
                         </div>
                       ) : (
                         <span className="text-gray-300">—</span>
