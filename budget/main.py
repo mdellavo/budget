@@ -3161,6 +3161,26 @@ async def simplefin_sync(
     return {"sync_id": sync.id, "status": "processing"}
 
 
+@app.post("/simplefin/syncs/{sync_id}/abort")
+async def abort_simplefin_sync(
+    sync_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    sfq = SimplefinQueries(db, user_id=current_user.id)
+    sync = await sfq.get_sync(sync_id)
+    if sync is None or sync.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Sync not found")
+    if sync.status != "in-progress":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Cannot abort sync with status '{sync.status}'",
+        )
+    await sfq.mark_sync_aborted(sync_id)
+    await db.commit()
+    return {"status": "aborted", "sync_id": sync_id}
+
+
 @app.get("/simplefin/sync/{sync_id}/progress")
 async def simplefin_sync_progress(
     sync_id: int,
@@ -3177,7 +3197,8 @@ async def simplefin_sync_progress(
         "enriched_rows": sync.enriched_rows,
         "skipped_duplicates": sync.skipped_duplicates,
         "status": sync.status,
-        "complete": sync.status in ("complete", "failed"),
+        "complete": sync.status in ("complete", "failed", "aborted"),
+        "aborted": sync.status == "aborted",
     }
 
 

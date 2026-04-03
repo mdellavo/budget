@@ -4953,3 +4953,76 @@ class TestMerchantPlacesEnrichment:
 
         await _run_enrich_merchant_places(merchant.id, None)
         mock_post.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Abort SimpleFIN sync
+# ---------------------------------------------------------------------------
+
+
+class TestAbortSimplefinSync:
+    async def _make_conn(self, db_session):
+        conn = SimplefinConnection(
+            user_id=1,
+            access_url="https://beta-bridge.simplefin.org/simplefin/FAKE",
+        )
+        db_session.add(conn)
+        await db_session.flush()
+        return conn
+
+    async def _make_sync(self, db_session, status="in-progress"):
+        conn = await self._make_conn(db_session)
+        sync = SimplefinSync(
+            user_id=1,
+            connection_id=conn.id,
+            row_count=10,
+            enriched_rows=3,
+            status=status,
+        )
+        db_session.add(sync)
+        await db_session.flush()
+        await db_session.commit()
+        return sync
+
+    async def test_abort_not_found(self, client):
+        r = await client.post("/simplefin/syncs/99999/abort")
+        assert r.status_code == 404
+
+    async def test_cannot_abort_complete(self, client, db_session):
+        sync = await self._make_sync(db_session, "complete")
+        r = await client.post(f"/simplefin/syncs/{sync.id}/abort")
+        assert r.status_code == 409
+
+    async def test_cannot_abort_failed(self, client, db_session):
+        sync = await self._make_sync(db_session, "failed")
+        r = await client.post(f"/simplefin/syncs/{sync.id}/abort")
+        assert r.status_code == 409
+
+    async def test_cannot_abort_already_aborted(self, client, db_session):
+        sync = await self._make_sync(db_session, "aborted")
+        r = await client.post(f"/simplefin/syncs/{sync.id}/abort")
+        assert r.status_code == 409
+
+    async def test_abort_in_progress(self, client, db_session):
+        sync = await self._make_sync(db_session, "in-progress")
+        r = await client.post(f"/simplefin/syncs/{sync.id}/abort")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["status"] == "aborted"
+        assert data["sync_id"] == sync.id
+        await db_session.refresh(sync)
+        assert sync.status == "aborted"
+
+    async def test_progress_has_aborted_field(self, client, db_session):
+        sync = await self._make_sync(db_session, "aborted")
+        r = await client.get(f"/simplefin/sync/{sync.id}/progress")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["aborted"] is True
+        assert data["complete"] is True
+
+    async def test_re_enrich_allowed_on_aborted(self, client, db_session, mocker):
+        mocker.patch("budget.main._enrichment_queue.enqueue")
+        sync = await self._make_sync(db_session, "aborted")
+        r = await client.post(f"/simplefin/syncs/{sync.id}/re-enrich")
+        assert r.status_code == 200

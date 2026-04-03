@@ -2600,6 +2600,13 @@ class SimplefinQueries:
             .values(status="failed")
         )
 
+    async def mark_sync_aborted(self, sync_id: int) -> None:
+        await self.db.execute(
+            update(SimplefinSync)
+            .where(SimplefinSync.id == sync_id)
+            .values(status="aborted")
+        )
+
     async def increment_sync_enriched(self, sync_id: int, count: int) -> None:
         await self.db.execute(
             update(SimplefinSync)

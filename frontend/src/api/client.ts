@@ -991,6 +991,17 @@ export async function reEnrichSimplefinSync(
   );
 }
 
+export async function abortSimplefinSync(
+  syncId: number
+): Promise<{ status: string; sync_id: number }> {
+  return handleResponse(
+    await fetch(`${BASE}/simplefin/syncs/${syncId}/abort`, {
+      method: "POST",
+      headers: authHeaders(),
+    })
+  );
+}
+
 export async function reEnrichAllSimplefin(): Promise<{
   status: string;
   sync_count: number;

@@ -1284,6 +1284,19 @@ async def _run_simplefin_sync(
                 await sfq.increment_sync_enriched(sync_id, len(batch_results))
                 await db.commit()
 
+                # Check for abort between batches (dup re-enrich path)
+                async with AsyncSessionLocal() as abort_check:
+                    sync_check = await SimplefinQueries(abort_check).get_sync(sync_id)
+                    if sync_check and sync_check.status == "aborted":
+                        for t in tasks:
+                            if not t.done():
+                                t.cancel()
+                        logger.info(
+                            "SimpleFIN sync aborted (dup re-enrich) for sync_id=%d",
+                            sync_id,
+                        )
+                        return
+
     # Compute max posted timestamp from ALL transactions returned by SimpleFIN
     # (including duplicates) so the cursor always advances to the most recent
     # transaction seen, preventing future syncs from re-fetching old history.
@@ -1448,6 +1461,16 @@ async def _run_simplefin_sync(
             await db.commit()
             await sfq.increment_sync_enriched(sync_id, len(batch_results))
             await db.commit()
+
+            # Check for abort between batches
+            async with AsyncSessionLocal() as abort_check:
+                sync_check = await SimplefinQueries(abort_check).get_sync(sync_id)
+                if sync_check and sync_check.status == "aborted":
+                    for t in tasks:
+                        if not t.done():
+                            t.cancel()
+                    logger.info("SimpleFIN sync aborted for sync_id=%d", sync_id)
+                    return  # Do NOT mark complete or advance cursor
 
     # Post-sync
     if user_id is not None:

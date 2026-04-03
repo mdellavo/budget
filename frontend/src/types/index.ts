@@ -447,7 +447,7 @@ export interface SimplefinSyncItem {
   row_count: number;
   enriched_rows: number;
   skipped_duplicates: number;
-  status: "in-progress" | "complete" | "failed";
+  status: "in-progress" | "complete" | "failed" | "aborted";
 }
 
 export interface SimplefinSyncsResponse {
@@ -459,8 +459,9 @@ export interface SimplefinSyncProgress {
   row_count: number;
   enriched_rows: number;
   skipped_duplicates: number;
-  status: "in-progress" | "complete" | "failed";
+  status: "in-progress" | "complete" | "failed" | "aborted";
   complete: boolean;
+  aborted: boolean;
 }
 
 export interface SimplefinAccount {

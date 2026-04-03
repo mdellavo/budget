@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import HelpIcon from "../components/HelpIcon";
 import {
+  abortSimplefinSync,
   connectSimplefin,
   disconnectSimplefin,
   getSimplefinConnection,
@@ -29,7 +30,9 @@ function StatusBadge({ status }: { status: string }) {
       ? "bg-green-100 text-green-800"
       : status === "failed"
         ? "bg-red-100 text-red-800"
-        : "bg-yellow-100 text-yellow-800";
+        : status === "aborted"
+          ? "bg-gray-100 text-gray-600"
+          : "bg-yellow-100 text-yellow-800";
   return (
     <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${cls}`}>
       {status}
@@ -53,6 +56,7 @@ export default function SimplefinPage() {
   const [toggling, setToggling] = useState<Set<number>>(new Set());
   const [reEnriching, setReEnriching] = useState<Set<number>>(new Set());
   const [reEnrichingAll, setReEnrichingAll] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [resettingCursor, setResettingCursor] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -203,6 +207,20 @@ export default function SimplefinPage() {
     } catch (err) {
       setSyncing(false);
       alert(String(err));
+    }
+  }
+
+  async function handleCancelSync() {
+    if (activeSyncId === null) return;
+    setCancelling(true);
+    try {
+      await abortSimplefinSync(activeSyncId);
+      // Polling loop stops automatically: abort sets status="aborted" which
+      // the progress endpoint reports as complete=true
+    } catch (err) {
+      alert(String(err));
+    } finally {
+      setCancelling(false);
     }
   }
 
@@ -482,6 +500,15 @@ export default function SimplefinPage() {
                 {syncProgress.skipped_duplicates} duplicates skipped
               </p>
             )}
+            <div className="flex justify-end">
+              <button
+                onClick={handleCancelSync}
+                disabled={cancelling}
+                className="text-xs text-red-500 hover:text-red-700 disabled:opacity-50"
+              >
+                {cancelling ? "Cancelling…" : "Cancel sync"}
+              </button>
+            </div>
           </div>
         </section>
       )}
@@ -587,6 +614,15 @@ export default function SimplefinPage() {
                             className="text-xs text-gray-500 hover:text-indigo-600 disabled:opacity-40"
                           >
                             Re-enrich
+                          </button>
+                        )}
+                        {(s.status === "aborted" || s.status === "failed") && (
+                          <button
+                            onClick={handleSync}
+                            disabled={syncing}
+                            className="text-xs text-indigo-600 hover:text-indigo-800 disabled:opacity-40"
+                          >
+                            Restart
                           </button>
                         )}
                       </div>
