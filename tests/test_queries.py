@@ -265,10 +265,13 @@ class TestMerchantQueries:
     async def test_find_or_create_for_enrichment_new(self, db_session):
         mq = MerchantQueries(db_session, user_id=1)
         cache: dict = {}
-        mid = await mq.find_or_create_for_enrichment("Starbucks", "Seattle, WA", cache)
+        mid, is_new = await mq.find_or_create_for_enrichment(
+            "Starbucks", "Seattle, WA", cache
+        )
         await db_session.commit()
         assert mid is not None
-        assert "Starbucks" in cache
+        assert is_new is True
+        assert "Starbucks|||Seattle, WA" in cache
 
     async def test_find_or_create_for_enrichment_cache_hit(self, db_session):
         mq = MerchantQueries(db_session, user_id=1)
@@ -278,17 +281,21 @@ class TestMerchantQueries:
         mid2 = await mq.find_or_create_for_enrichment("Starbucks", None, cache)
         assert mid1 == mid2
 
-    async def test_find_or_create_updates_null_location(self, db_session):
+    async def test_find_or_create_different_locations_are_separate_merchants(
+        self, db_session
+    ):
         mq = MerchantQueries(db_session, user_id=1)
         cache: dict = {}
-        mid = await mq.find_or_create_for_enrichment("Target", None, cache)
+        mid1, is_new1 = await mq.find_or_create_for_enrichment("Target", None, cache)
         await db_session.commit()
-        # Second call with location provided — should update
-        mid2 = await mq.find_or_create_for_enrichment("Target", "Austin, TX", cache)
+        # Different location → different merchant (location is part of identity)
+        mid2, is_new2 = await mq.find_or_create_for_enrichment(
+            "Target", "Austin, TX", cache
+        )
         await db_session.commit()
-        assert mid == mid2
-        m = await db_session.get(Merchant, mid)
-        assert m.location == "Austin, TX"
+        assert mid1 != mid2
+        assert is_new1 is True
+        assert is_new2 is True
 
     async def test_merge(
         self, db_session, make_account, make_merchant, make_transaction
