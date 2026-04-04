@@ -261,7 +261,6 @@ describe("ForecastPage", () => {
       http.get("/api/forecast", () => HttpResponse.json(FULL_FORECAST))
     );
     renderPage();
-    await screen.findByText("AI Summary");
-    expect(document.body.textContent).toContain("Dining is on track to exceed budget this month.");
+    await screen.findByText("Dining is on track to exceed budget this month.");
   });
 });

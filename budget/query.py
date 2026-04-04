@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from sqlalchemy import Row, and_, case, delete, func, or_, select, text, update
 from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -1456,11 +1457,24 @@ class MerchantQueries:
             m = (await self.db.execute(stmt)).scalar_one_or_none()
             is_new = m is None
             if m is None:
-                m = Merchant(
-                    name=name, location=location, website=website, user_id=self.user_id
-                )
-                self.db.add(m)
-                await self.db.flush()
+                try:
+                    async with self.db.begin_nested():
+                        m = Merchant(
+                            name=name,
+                            location=location,
+                            website=website,
+                            user_id=self.user_id,
+                        )
+                        self.db.add(m)
+                        await self.db.flush()
+                except IntegrityError:
+                    # Concurrent batch already inserted this merchant — re-fetch by
+                    # name only (location may differ between batches).
+                    refetch = select(Merchant).where(Merchant.name == name)
+                    if self.user_id is not None:
+                        refetch = refetch.where(Merchant.user_id == self.user_id)
+                    m = (await self.db.execute(refetch)).scalar_one()
+                    is_new = False
             else:
                 # Location is now part of identity — only fill in missing website
                 if m.website is None and website is not None:
