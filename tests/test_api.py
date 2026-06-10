@@ -4128,6 +4128,7 @@ class TestSimplefinRoutes:
         return base64.b64encode(url.encode()).decode()
 
     async def test_connect_decodes_token_and_stores(self, client, mocker):
+        self._mock_scheduler(mocker)
         access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
         mocker.patch(
             "budget.main.asyncio.to_thread",
@@ -4159,6 +4160,7 @@ class TestSimplefinRoutes:
         assert r.json()["connected"] is False
 
     async def test_get_connection_when_exists(self, client, mocker):
+        self._mock_scheduler(mocker)
         access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
         mocker.patch(
             "budget.main.asyncio.to_thread",
@@ -4175,6 +4177,7 @@ class TestSimplefinRoutes:
         assert "last_synced_at" in data
 
     async def test_delete_connection_success(self, client, mocker):
+        self._mock_scheduler(mocker)
         access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
         mocker.patch(
             "budget.main.asyncio.to_thread",
@@ -4199,6 +4202,7 @@ class TestSimplefinRoutes:
     ):
         from datetime import datetime
 
+        self._mock_scheduler(mocker)
         access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
         mocker.patch(
             "budget.main.asyncio.to_thread",
@@ -4231,6 +4235,7 @@ class TestSimplefinRoutes:
         assert r.status_code == 400
 
     async def test_sync_creates_sync_record_and_enqueues(self, client, mocker):
+        self._mock_scheduler(mocker)
         access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
         mocker.patch(
             "budget.main.asyncio.to_thread",
@@ -4367,6 +4372,7 @@ class TestSimplefinRoutes:
         assert sync.enriched_rows == 0
 
     async def test_simplefin_accounts_includes_sync_enabled(self, client, mocker):
+        self._mock_scheduler(mocker)
         access_url = "https://user:pass@bridge.example.com/v1/ACCESS_TOKEN"
         mocker.patch(
             "budget.main.asyncio.to_thread",
