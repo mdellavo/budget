@@ -33,6 +33,13 @@ function nowYYYYMM(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
+function lastMonthYYYYMM(): string {
+  const d = new Date();
+  const year = d.getMonth() === 0 ? d.getFullYear() - 1 : d.getFullYear();
+  const month = d.getMonth() === 0 ? 12 : d.getMonth();
+  return `${year}-${String(month).padStart(2, "0")}`;
+}
+
 function budgetLink(w: { scope: "category" | "subcategory"; name: string }): string {
   const yyyymm = nowYYYYMM();
   const p = new URLSearchParams({
@@ -47,7 +54,7 @@ function budgetLink(w: { scope: "category" | "subcategory"; name: string }): str
   return `/transactions?${p.toString()}`;
 }
 
-type Preset = "all" | "mtd" | "ytd" | null;
+type Preset = "all" | "lm" | "mtd" | "ytd" | null;
 
 export default function OverviewPage() {
   const hasTransactions = useHasTransactions();
@@ -65,9 +72,11 @@ export default function OverviewPage() {
 
   // Derive the active preset from the URL params rather than keeping it in state.
   const yyyymm = nowYYYYMM();
+  const lm = lastMonthYYYYMM();
   const preset: Preset = (() => {
     if (!fromMonth && !toMonth) return "all";
     if (fromMonth === yyyymm && toMonth === yyyymm) return "mtd";
+    if (fromMonth === lm && toMonth === lm) return "lm";
     if (fromMonth === `${yyyymm.slice(0, 4)}-01` && toMonth === yyyymm) return "ytd";
     return null;
   })();
@@ -131,6 +140,9 @@ export default function OverviewPage() {
     const year = cur.slice(0, 4);
     if (p === "all") {
       setSearchParams({}, { replace: true });
+    } else if (p === "lm") {
+      const prev = lastMonthYYYYMM();
+      setSearchParams({ from: prev, to: prev }, { replace: true });
     } else if (p === "mtd") {
       setSearchParams({ from: cur, to: cur }, { replace: true });
     } else if (p === "ytd") {
@@ -170,7 +182,7 @@ export default function OverviewPage() {
       {/* Date filter bar */}
       <div className="mb-6 space-y-3">
         <div className="flex gap-2">
-          {(["all", "mtd", "ytd"] as const).map((p) => (
+          {(["all", "lm", "mtd", "ytd"] as const).map((p) => (
             <button
               key={p}
               onClick={() => applyPreset(p)}
@@ -180,7 +192,13 @@ export default function OverviewPage() {
                   : "bg-white text-gray-700 border-gray-300 hover:border-indigo-400"
               }`}
             >
-              {p === "all" ? "All time" : p === "mtd" ? "Month to date" : "Year to date"}
+              {p === "all"
+                ? "All time"
+                : p === "lm"
+                  ? "Last month"
+                  : p === "mtd"
+                    ? "Month to date"
+                    : "Year to date"}
             </button>
           ))}
         </div>
