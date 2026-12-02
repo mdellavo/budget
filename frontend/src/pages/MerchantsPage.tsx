@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { useHasTransactions } from "../hooks/useHasTransactions";
-import { listMerchants, updateMerchant, enrichMerchantPlaces } from "../api/client";
+import { listMerchants, updateMerchant, enrichMerchantPlaces, deleteMerchant } from "../api/client";
 import HelpIcon from "../components/HelpIcon";
 import MerchantLogo from "../components/MerchantLogo";
 import type { MerchantFilters } from "../api/client";
@@ -35,15 +35,34 @@ type FormFilters = typeof EMPTY_FILTERS;
 function DetailsModal({
   merchant,
   onEdit,
+  onDelete,
   onClose,
 }: {
   merchant: MerchantItem;
   onEdit: () => void;
+  onDelete: () => void;
   onClose: () => void;
 }) {
   const { text, positive } = formatAmount(merchant.total_amount);
   const [enrichQueued, setEnrichQueued] = useState(false);
   const [enriching, setEnriching] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  async function handleDelete() {
+    if (
+      !confirm(
+        `Delete merchant "${merchant.name}"? This will unlink it from ${merchant.transaction_count} transaction(s).`
+      )
+    )
+      return;
+    setDeleting(true);
+    try {
+      await deleteMerchant(merchant.id);
+      onDelete();
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   async function handleEnrich() {
     setEnriching(true);
@@ -167,6 +186,13 @@ function DetailsModal({
                 {enriching ? "..." : "Enrich"}
               </button>
             )}
+            <button
+              onClick={handleDelete}
+              disabled={deleting}
+              className="px-3 py-1.5 text-sm bg-white border border-red-300 text-red-600 rounded hover:bg-red-50 disabled:opacity-50"
+            >
+              {deleting ? "Deleting…" : "Delete"}
+            </button>
             <button
               onClick={onEdit}
               className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded hover:bg-indigo-700"
@@ -384,6 +410,11 @@ export default function MerchantsPage() {
     setPages((prev) => prev.map((page) => page.map((m) => (m.id === updated.id ? updated : m))));
     if (detailsMerchant?.id === updated.id) setDetailsMerchant(updated);
     setEditMerchant(null);
+  }
+
+  function handleDeleted(id: number) {
+    setPages((prev) => prev.map((page) => page.filter((m) => m.id !== id)));
+    setDetailsMerchant(null);
   }
 
   function openEdit(merchant: MerchantItem) {
@@ -613,6 +644,7 @@ export default function MerchantsPage() {
         <DetailsModal
           merchant={detailsMerchant}
           onEdit={() => openEdit(detailsMerchant)}
+          onDelete={() => handleDeleted(detailsMerchant.id)}
           onClose={() => setDetailsMerchant(null)}
         />
       )}

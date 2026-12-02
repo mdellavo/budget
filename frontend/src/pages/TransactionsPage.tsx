@@ -187,6 +187,7 @@ interface BulkEditBarProps {
     category: string;
     subcategory: string;
     card_number: string;
+    tags: string[];
   }) => void;
   onClear: () => void;
   saving: boolean;
@@ -214,6 +215,8 @@ function BulkEditBar({
     subcategory: "",
     card_number: "",
   });
+  const [bulkTags, setBulkTags] = useState<string[]>([]);
+  const [bulkTagInput, setBulkTagInput] = useState("");
   const [merchantSuggestions, setMerchantSuggestions] = useState<string[]>([]);
   const [allCategoryRows, setAllCategoryRows] = useState<CategoryItem[]>([]);
 
@@ -274,7 +277,8 @@ function BulkEditBar({
     !form.merchant.trim() &&
     !form.category.trim() &&
     !form.subcategory.trim() &&
-    !form.card_number.trim();
+    !form.card_number.trim() &&
+    bulkTags.length === 0;
 
   const inputClass =
     "border border-gray-300 rounded px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500";
@@ -336,9 +340,45 @@ function BulkEditBar({
             className={inputClass + " font-mono w-28"}
           />
         </div>
+        <div className="flex items-center gap-1.5">
+          <label className="text-xs text-gray-500 font-medium">Tags</label>
+          <div className="flex items-center gap-1 flex-wrap">
+            {bulkTags.map((t) => (
+              <span
+                key={t}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-violet-50 text-violet-700 border border-violet-200"
+              >
+                {t}
+                <button
+                  type="button"
+                  onClick={() => setBulkTags((prev) => prev.filter((x) => x !== t))}
+                  className="text-violet-400 hover:text-violet-700"
+                  aria-label={`Remove tag ${t}`}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            <input
+              type="text"
+              value={bulkTagInput}
+              onChange={(e) => setBulkTagInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === ",") {
+                  e.preventDefault();
+                  const name = bulkTagInput.trim().toLowerCase();
+                  if (name && !bulkTags.includes(name)) setBulkTags((prev) => [...prev, name]);
+                  setBulkTagInput("");
+                }
+              }}
+              placeholder="(no change)"
+              className={inputClass + " w-28"}
+            />
+          </div>
+        </div>
         <button
           type="button"
-          onClick={() => onApply(form)}
+          onClick={() => onApply({ ...form, tags: bulkTags })}
           disabled={allEmpty || saving}
           className="px-4 py-1.5 bg-indigo-600 text-white text-sm font-medium rounded hover:bg-indigo-700 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
         >
@@ -772,6 +812,7 @@ export default function TransactionsPage() {
     category: string;
     subcategory: string;
     card_number: string;
+    tags: string[];
   }) {
     setBulkSaving(true);
     setBulkError(null);
@@ -787,6 +828,7 @@ export default function TransactionsPage() {
           subcategory: updates.subcategory.trim() || tx.subcategory || null,
           notes: tx.notes,
           card_number: updates.card_number.trim() || tx.card_number || null,
+          ...(updates.tags.length > 0 && { tags: updates.tags }),
         });
         setPages((prev) =>
           prev.map((page) => page.map((r) => (r.id === updated.id ? updated : r)))

@@ -98,6 +98,9 @@ export function EditTransactionModal({ tx, onClose, onSaved }: EditTransactionMo
     subcategory: tx.subcategory ?? "",
     notes: tx.notes ?? "",
     card_number: tx.card_number ?? "",
+    is_recurring: tx.is_recurring ?? false,
+    is_refund: tx.is_refund ?? false,
+    is_international: tx.is_international ?? false,
   });
   const [tags, setTags] = useState<string[]>(tx.tags ?? []);
   const [tagInput, setTagInput] = useState("");
@@ -215,6 +218,9 @@ export function EditTransactionModal({ tx, onClose, onSaved }: EditTransactionMo
           subcategory: updated.subcategory ?? "",
           notes: updated.notes ?? "",
           card_number: updated.card_number ?? "",
+          is_recurring: updated.is_recurring ?? false,
+          is_refund: updated.is_refund ?? false,
+          is_international: updated.is_international ?? false,
         });
         setTags(updated.tags ?? []);
         onSaved(updated);
@@ -238,6 +244,9 @@ export function EditTransactionModal({ tx, onClose, onSaved }: EditTransactionMo
         notes: form.notes.trim() || null,
         card_number: form.card_number.trim() || null,
         tags,
+        is_recurring: form.is_recurring,
+        is_refund: form.is_refund,
+        is_international: form.is_international,
         clear_linked_transaction: true,
       });
       onSaved(updated);
@@ -260,6 +269,9 @@ export function EditTransactionModal({ tx, onClose, onSaved }: EditTransactionMo
         notes: form.notes.trim() || null,
         card_number: form.card_number.trim() || null,
         tags,
+        is_recurring: form.is_recurring,
+        is_refund: form.is_refund,
+        is_international: form.is_international,
       };
       const updated = await updateTransaction(tx.id, body);
       onSaved(updated);
@@ -426,6 +438,30 @@ export function EditTransactionModal({ tx, onClose, onSaved }: EditTransactionMo
               className={inputClass + " font-mono"}
             />
 
+            <span className="text-sm text-gray-700 font-medium text-right">Flags</span>
+            <div className="flex gap-4 flex-wrap">
+              {(
+                [
+                  ["is_recurring", "Recurring"],
+                  ["is_refund", "Refund"],
+                  ["is_international", "International"],
+                ] as const
+              ).map(([key, label]) => (
+                <label
+                  key={key}
+                  className="flex items-center gap-1.5 text-sm text-gray-700 cursor-pointer select-none"
+                >
+                  <input
+                    type="checkbox"
+                    checked={form[key]}
+                    onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.checked }))}
+                    className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+
             <label className="text-sm text-gray-700 font-medium text-right self-start pt-1">
               Tags
             </label>
@@ -527,6 +563,9 @@ export function EditTransactionModal({ tx, onClose, onSaved }: EditTransactionMo
                   notes: form.notes.trim() || null,
                   card_number: form.card_number.trim() || null,
                   tags,
+                  is_recurring: form.is_recurring,
+                  is_refund: form.is_refund,
+                  is_international: form.is_international,
                   is_excluded: !tx.is_excluded,
                 };
                 const updated = await updateTransaction(tx.id, body);

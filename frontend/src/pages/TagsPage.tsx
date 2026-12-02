@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { useHasTransactions } from "../hooks/useHasTransactions";
-import { listTags } from "../api/client";
+import { listTags, deleteTag, renameTag } from "../api/client";
 import HelpIcon from "../components/HelpIcon";
 import type { TagFilters } from "../api/client";
 import type { TagItem } from "../types";
@@ -34,6 +34,10 @@ export default function TagsPage() {
   const [rows, setRows] = useState<TagItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [renamingTag, setRenamingTag] = useState<string | null>(null);
+  const [renameInput, setRenameInput] = useState("");
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [deletingTag, setDeletingTag] = useState<string | null>(null);
 
   const loadTags = useCallback(async (name: string, sb: SortKey, sd: "asc" | "desc") => {
     setLoading(true);
@@ -71,6 +75,35 @@ export default function TagsPage() {
   function handleClear() {
     setNameInput("");
     setAppliedName("");
+  }
+
+  async function handleDelete(name: string) {
+    if (!confirm(`Delete tag "${name}"? It will be removed from all transactions.`)) return;
+    setDeletingTag(name);
+    try {
+      await deleteTag(name);
+      setRows((prev) => prev.filter((r) => r.name !== name));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to delete tag");
+    } finally {
+      setDeletingTag(null);
+    }
+  }
+
+  async function handleRename(oldName: string) {
+    const newName = renameInput.trim().toLowerCase();
+    if (!newName || newName === oldName) {
+      setRenamingTag(null);
+      return;
+    }
+    setRenameError(null);
+    try {
+      await renameTag(oldName, newName);
+      setRows((prev) => prev.map((r) => (r.name === oldName ? { ...r, name: newName } : r)));
+      setRenamingTag(null);
+    } catch (e) {
+      setRenameError(e instanceof Error ? e.message : "Failed to rename tag");
+    }
   }
 
   return (
@@ -147,12 +180,13 @@ export default function TagsPage() {
                   </button>
                 </th>
               ))}
+              <th className="px-4 py-3" />
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
             {loading ? (
               <tr>
-                <td colSpan={3} className="px-4 py-10 text-center text-gray-400">
+                <td colSpan={4} className="px-4 py-10 text-center text-gray-400">
                   <div className="flex items-center justify-center gap-2">
                     <svg
                       className="animate-spin h-4 w-4 text-indigo-500"
@@ -176,7 +210,7 @@ export default function TagsPage() {
               </tr>
             ) : rows.length === 0 ? (
               <tr>
-                <td colSpan={3} className="px-4 py-8 text-center text-sm text-gray-400">
+                <td colSpan={4} className="px-4 py-8 text-center text-sm text-gray-400">
                   {!hasTransactions ? (
                     <>
                       No transactions yet.{" "}
@@ -193,15 +227,46 @@ export default function TagsPage() {
             ) : (
               rows.map((row) => {
                 const { text, positive } = formatAmount(row.total_amount);
+                const isRenaming = renamingTag === row.name;
                 return (
                   <tr key={row.name} className="hover:bg-gray-50">
                     <td className="px-4 py-2 text-gray-800">
-                      <Link
-                        to={`/transactions?tag=${encodeURIComponent(row.name)}`}
-                        className="text-indigo-600 hover:underline"
-                      >
-                        {row.name}
-                      </Link>
+                      {isRenaming ? (
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            autoFocus
+                            value={renameInput}
+                            onChange={(e) => setRenameInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") handleRename(row.name);
+                              if (e.key === "Escape") setRenamingTag(null);
+                            }}
+                            className="border border-gray-300 rounded px-2 py-0.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 w-36"
+                          />
+                          <button
+                            onClick={() => handleRename(row.name)}
+                            className="text-xs text-indigo-600 hover:underline"
+                          >
+                            Save
+                          </button>
+                          <button
+                            onClick={() => setRenamingTag(null)}
+                            className="text-xs text-gray-400 hover:text-gray-600"
+                          >
+                            Cancel
+                          </button>
+                          {renameError && (
+                            <span className="text-xs text-red-600">{renameError}</span>
+                          )}
+                        </div>
+                      ) : (
+                        <Link
+                          to={`/transactions?tag=${encodeURIComponent(row.name)}`}
+                          className="text-indigo-600 hover:underline"
+                        >
+                          {row.name}
+                        </Link>
+                      )}
                     </td>
                     <td className="px-4 py-2 text-right text-gray-600 tabular-nums">
                       {row.transaction_count}
@@ -210,6 +275,27 @@ export default function TagsPage() {
                       className={`px-4 py-2 text-right font-mono whitespace-nowrap ${positive ? "text-green-600" : "text-red-600"}`}
                     >
                       {text}
+                    </td>
+                    <td className="px-4 py-2 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          onClick={() => {
+                            setRenamingTag(row.name);
+                            setRenameInput(row.name);
+                            setRenameError(null);
+                          }}
+                          className="text-xs text-gray-500 hover:text-indigo-600"
+                        >
+                          Rename
+                        </button>
+                        <button
+                          onClick={() => handleDelete(row.name)}
+                          disabled={deletingTag === row.name}
+                          className="text-xs text-gray-500 hover:text-red-600 disabled:opacity-50"
+                        >
+                          {deletingTag === row.name ? "Deleting…" : "Delete"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );

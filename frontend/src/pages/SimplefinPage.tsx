@@ -594,6 +594,14 @@ export default function SimplefinPage() {
                     <td className="px-4 py-3 text-gray-700">{formatDateTime(s.synced_at)}</td>
                     <td className="px-4 py-3">
                       <StatusBadge status={s.status} />
+                      {s.error_message && (
+                        <p
+                          className={`mt-1 text-xs max-w-xs truncate ${s.status === "failed" ? "text-red-600" : "text-amber-600"}`}
+                          title={s.error_message}
+                        >
+                          {s.error_message}
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right text-gray-700">{s.enriched_rows}</td>
                     <td className="px-4 py-3 text-right text-gray-500">{s.skipped_duplicates}</td>

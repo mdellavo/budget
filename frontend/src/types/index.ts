@@ -448,6 +448,7 @@ export interface SimplefinSyncItem {
   enriched_rows: number;
   skipped_duplicates: number;
   status: "in-progress" | "complete" | "failed" | "aborted";
+  error_message: string | null;
 }
 
 export interface SimplefinSyncsResponse {
@@ -460,6 +461,7 @@ export interface SimplefinSyncProgress {
   enriched_rows: number;
   skipped_duplicates: number;
   status: "in-progress" | "complete" | "failed" | "aborted";
+  error_message: string | null;
   complete: boolean;
   aborted: boolean;
 }

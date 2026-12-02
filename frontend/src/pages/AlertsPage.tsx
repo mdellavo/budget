@@ -64,6 +64,7 @@ export default function AlertsPage() {
       ...(alertType && { alert_type: alertType }),
       ...(activeFilters.date_from && { date_from: activeFilters.date_from }),
       ...(activeFilters.date_to && { date_to: activeFilters.date_to }),
+      ...(importId && { import_id: importId }),
     })
       .then((res) => {
         setPages([res.items]);
@@ -82,6 +83,7 @@ export default function AlertsPage() {
         ...(alertType && { alert_type: alertType }),
         ...(activeFilters.date_from && { date_from: activeFilters.date_from }),
         ...(activeFilters.date_to && { date_to: activeFilters.date_to }),
+        ...(importId && { import_id: importId }),
         after_id: nextCursor,
       });
       setPages((prev) => [...prev, res.items]);

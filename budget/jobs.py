@@ -101,6 +101,20 @@ async def _apply_enrichment_to_tx(
     tx.suspicious_reason = r.get("suspicious_reason")
 
 
+def _format_errlist(errlist: list[dict]) -> str:
+    parts = []
+    for e in errlist:
+        code = e.get("code", "")
+        msg = e.get("msg", "")
+        suffix = ""
+        if e.get("account_id"):
+            suffix = f" (account {e['account_id']})"
+        elif e.get("conn_id"):
+            suffix = f" (connection {e['conn_id']})"
+        parts.append(f"[{code}] {msg}{suffix}" if code else msg + suffix)
+    return "; ".join(parts)
+
+
 def _clean_sfin_string(s: str | None) -> str | None:
     """Keep only letters, numbers, punctuation, spaces, currency symbols, and ©/®/™.
     Normalises to NFC first so composed and decomposed forms are treated the same.
@@ -909,10 +923,12 @@ async def _run_simplefin_sync(
 
     try:
         data = await asyncio.to_thread(_fetch)
-    except Exception:
+    except Exception as exc:
         logger.exception("SimpleFIN HTTP fetch failed for sync_id=%d", sync_id)
         async with AsyncSessionLocal() as db:
-            await SimplefinQueries(db, user_id=user_id).mark_sync_failed(sync_id)
+            await SimplefinQueries(db, user_id=user_id).mark_sync_failed(
+                sync_id, error_message=str(exc)
+            )
             await db.commit()
         return
 
@@ -923,6 +939,22 @@ async def _run_simplefin_sync(
         sync_id,
         params.get("start-date", "none"),
     )
+
+    # Process errlist from AccountSet
+    errlist = data.get("errlist", [])
+    sync_warning: str | None = None
+    if errlist:
+        formatted = _format_errlist(errlist)
+        logger.warning("SimpleFIN errlist for sync_id=%d: %s", sync_id, formatted)
+        fatal = any(e.get("code", "").startswith("gen.") for e in errlist)
+        if fatal:
+            async with AsyncSessionLocal() as db:
+                await SimplefinQueries(db, user_id=user_id).mark_sync_failed(
+                    sync_id, error_message=formatted
+                )
+                await db.commit()
+            return
+        sync_warning = formatted
 
     # Map/create local accounts and collect all transactions
     all_transactions: list[tuple[int, dict, bool]] = (
@@ -994,7 +1026,7 @@ async def _run_simplefin_sync(
                 .where(SimplefinConnection.id == connection_id)
                 .values(last_synced_at=datetime.utcnow())
             )
-            await sfq.mark_sync_complete(sync_id)
+            await sfq.mark_sync_complete(sync_id, error_message=sync_warning)
             await db.commit()
         logger.info("SimpleFIN sync complete (no transactions) for sync_id=%d", sync_id)
         return
@@ -1483,7 +1515,7 @@ async def _run_simplefin_sync(
     async with AsyncSessionLocal() as db:
         sfq = SimplefinQueries(db, user_id=user_id)
         await sfq.update_connection_cursor(connection_id, new_cursor)
-        await sfq.mark_sync_complete(sync_id)
+        await sfq.mark_sync_complete(sync_id, error_message=sync_warning)
         await db.commit()
 
     if user_id is not None:

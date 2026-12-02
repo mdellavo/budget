@@ -1,6 +1,11 @@
 import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { createCardHolder, listCardHolders, updateCardHolder } from "../api/client";
+import {
+  createCardHolder,
+  listCardHolders,
+  updateCardHolder,
+  deleteCardholder,
+} from "../api/client";
 import HelpIcon from "../components/HelpIcon";
 import type { CardHolderFilters } from "../api/client";
 import type { CardHolderItem } from "../types";
@@ -34,13 +39,34 @@ type FormFilters = typeof EMPTY_FILTERS;
 function DetailsModal({
   cardholder,
   onEdit,
+  onDelete,
   onClose,
 }: {
   cardholder: CardHolderItem;
   onEdit: () => void;
+  onDelete: () => void;
   onClose: () => void;
 }) {
   const { text, positive } = formatAmount(cardholder.total_amount);
+  const [deleting, setDeleting] = useState(false);
+
+  async function handleDelete() {
+    const label = cardholder.name ?? cardholder.card_number ?? "this cardholder";
+    if (
+      !confirm(
+        `Delete "${label}"? It will be unlinked from ${cardholder.transaction_count} transaction(s).`
+      )
+    )
+      return;
+    setDeleting(true);
+    try {
+      await deleteCardholder(cardholder.id);
+      onDelete();
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
@@ -105,12 +131,21 @@ function DetailsModal({
               View transactions →
             </Link>
           )}
-          <button
-            onClick={onEdit}
-            className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded hover:bg-indigo-700 ml-auto"
-          >
-            Edit
-          </button>
+          <div className="flex gap-2 ml-auto">
+            <button
+              onClick={handleDelete}
+              disabled={deleting}
+              className="px-3 py-1.5 text-sm bg-white border border-red-300 text-red-600 rounded hover:bg-red-50 disabled:opacity-50"
+            >
+              {deleting ? "Deleting…" : "Delete"}
+            </button>
+            <button
+              onClick={onEdit}
+              className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded hover:bg-indigo-700"
+            >
+              Edit
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -412,6 +447,11 @@ export default function CardHoldersPage() {
     setEditCardholder(null);
   }
 
+  function handleDeleted(id: number) {
+    setPages((prev) => prev.map((page) => page.filter((ch) => ch.id !== id)));
+    setDetailsCardholder(null);
+  }
+
   function openEdit(cardholder: CardHolderItem) {
     setDetailsCardholder(null);
     setEditCardholder(cardholder);
@@ -630,6 +670,7 @@ export default function CardHoldersPage() {
         <DetailsModal
           cardholder={detailsCardholder}
           onEdit={() => openEdit(detailsCardholder)}
+          onDelete={() => handleDeleted(detailsCardholder.id)}
           onClose={() => setDetailsCardholder(null)}
         />
       )}

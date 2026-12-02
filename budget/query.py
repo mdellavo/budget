@@ -566,6 +566,44 @@ class CategoryQueries:
         )
         return result.rowcount > 0  # type: ignore[attr-defined]
 
+    async def delete_subcategory(self, subcategory_id: int) -> bool:
+        sub = await self.db.get(Subcategory, subcategory_id)
+        if sub is None:
+            return False
+        if self.user_id is not None:
+            cat = await self.db.get(Category, sub.category_id)
+            if cat is None or cat.user_id != self.user_id:
+                return False
+        await self.db.execute(
+            update(Transaction)
+            .where(Transaction.subcategory_id == subcategory_id)
+            .values(subcategory_id=None)
+        )
+        await self.db.delete(sub)
+        return True
+
+    async def delete_category(self, category_id: int) -> bool:
+        cat = await self.db.get(Category, category_id)
+        if cat is None:
+            return False
+        if self.user_id is not None and cat.user_id != self.user_id:
+            return False
+        sub_ids_result = await self.db.execute(
+            select(Subcategory.id).where(Subcategory.category_id == category_id)
+        )
+        sub_ids = [r[0] for r in sub_ids_result.all()]
+        if sub_ids:
+            await self.db.execute(
+                update(Transaction)
+                .where(Transaction.subcategory_id.in_(sub_ids))
+                .values(subcategory_id=None)
+            )
+            await self.db.execute(
+                delete(Subcategory).where(Subcategory.category_id == category_id)
+            )
+        await self.db.delete(cat)
+        return True
+
 
 class CardHolderQueries:
     def __init__(self, db: AsyncSession, user_id: int | None = None) -> None:
@@ -730,6 +768,20 @@ class CardHolderQueries:
         ).all()
 
         return _paginate(rows, limit)
+
+    async def delete(self, cardholder_id: int) -> bool:
+        ch = await self.get_by_id(cardholder_id)
+        if ch is None:
+            return False
+        if self.user_id is not None and ch.user_id != self.user_id:
+            return False
+        await self.db.execute(
+            update(Transaction)
+            .where(Transaction.cardholder_id == cardholder_id)
+            .values(cardholder_id=None)
+        )
+        await self.db.delete(ch)
+        return True
 
 
 class AccountQueries:
@@ -1557,6 +1609,18 @@ class MerchantQueries:
             if len(g["categories"]) > 1
         ]
 
+    async def delete(self, merchant_id: int) -> bool:
+        m = await self.get_by_id(merchant_id)
+        if m is None:
+            return False
+        await self.db.execute(
+            update(Transaction)
+            .where(Transaction.merchant_id == merchant_id)
+            .values(merchant_id=None)
+        )
+        await self.db.delete(m)
+        return True
+
 
 class TransactionQueries:
     def __init__(self, db: AsyncSession, user_id: int | None = None) -> None:
@@ -1939,6 +2003,33 @@ class TransactionQueries:
             order_col.desc() if sort_dir == "desc" else order_col.asc()
         )
         return (await self.db.execute(stmt)).all()
+
+    async def delete_tag(self, name: str) -> bool:
+        stmt = select(Tag).where(Tag.name.ilike(name))
+        if self.user_id is not None:
+            stmt = stmt.where(Tag.user_id == self.user_id)
+        tag = (await self.db.execute(stmt)).scalar_one_or_none()
+        if tag is None:
+            return False
+        await self.db.delete(tag)
+        return True
+
+    async def rename_tag(self, old_name: str, new_name: str) -> bool:
+        stmt = select(Tag).where(Tag.name.ilike(old_name))
+        if self.user_id is not None:
+            stmt = stmt.where(Tag.user_id == self.user_id)
+        tag = (await self.db.execute(stmt)).scalar_one_or_none()
+        if tag is None:
+            return False
+        existing = (
+            await self.db.execute(
+                select(Tag).where(Tag.name == new_name.lower()).where(Tag.id != tag.id)
+            )
+        ).scalar_one_or_none()
+        if existing:
+            return False
+        tag.name = new_name.lower()
+        return True
 
     async def find_duplicates(self) -> Sequence[Sequence[Transaction]]:
         """Return groups of non-excluded transactions sharing (account, date, amount, raw_description)."""
@@ -2600,18 +2691,22 @@ class SimplefinQueries:
     async def get_sync(self, sync_id: int) -> SimplefinSync | None:
         return await self.db.get(SimplefinSync, sync_id)
 
-    async def mark_sync_complete(self, sync_id: int) -> None:
+    async def mark_sync_complete(
+        self, sync_id: int, error_message: str | None = None
+    ) -> None:
         await self.db.execute(
             update(SimplefinSync)
             .where(SimplefinSync.id == sync_id)
-            .values(status="complete")
+            .values(status="complete", error_message=error_message)
         )
 
-    async def mark_sync_failed(self, sync_id: int) -> None:
+    async def mark_sync_failed(
+        self, sync_id: int, error_message: str | None = None
+    ) -> None:
         await self.db.execute(
             update(SimplefinSync)
             .where(SimplefinSync.id == sync_id)
-            .values(status="failed")
+            .values(status="failed", error_message=error_message)
         )
 
     async def mark_sync_aborted(self, sync_id: int) -> None:

@@ -335,6 +335,7 @@ class SimplefinSync(Base):
     status: Mapped[str] = mapped_column(
         String(20), default="in-progress", server_default="'in-progress'"
     )
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     user: Mapped["User"] = relationship(back_populates="simplefin_syncs")
     connection: Mapped["SimplefinConnection"] = relationship(back_populates="syncs")

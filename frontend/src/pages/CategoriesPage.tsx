@@ -8,6 +8,8 @@ import {
   setCategoryClassification,
   setSubcategoryClassification,
   getCategoriesSummary,
+  deleteCategory,
+  deleteSubcategory,
 } from "../api/client";
 import type { CategoryFilters } from "../api/client";
 import type { CategoryClassification, CategoryItem, ReportSummary } from "../types";
@@ -165,12 +167,16 @@ function CategoryCard({
   subSortBy,
   onClassificationChange,
   onSubclassificationChange,
+  onDeleteCategory,
+  onDeleteSubcategory,
   subcategoryOverrides,
 }: {
   group: CategoryGroup;
   subSortBy: SubSortKey;
   onClassificationChange: (id: number, c: CategoryClassification) => void;
   onSubclassificationChange: (id: number, c: CategoryClassification) => void;
+  onDeleteCategory: (id: number) => void;
+  onDeleteSubcategory: (id: number) => void;
   subcategoryOverrides: Record<number, CategoryClassification>;
 }) {
   const sorted = useMemo(() => {
@@ -218,11 +224,30 @@ function CategoryCard({
             />
           )}
         </div>
-        <span
-          className={`text-sm font-mono font-medium ${positive ? "text-green-600" : "text-red-600"}`}
-        >
-          Total: {totalText}
-        </span>
+        <div className="flex items-center gap-3">
+          <span
+            className={`text-sm font-mono font-medium ${positive ? "text-green-600" : "text-red-600"}`}
+          >
+            Total: {totalText}
+          </span>
+          {!isUncategorized && group.category_id != null && (
+            <button
+              type="button"
+              onClick={() => {
+                if (
+                  confirm(
+                    `Delete category "${group.category}" and all its subcategories? Transactions will become uncategorized.`
+                  )
+                )
+                  onDeleteCategory(group.category_id!);
+              }}
+              className="text-xs text-gray-400 hover:text-red-600"
+              title="Delete category"
+            >
+              Delete
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Card body: donut + table side-by-side */}
@@ -246,6 +271,7 @@ function CategoryCard({
                 <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Total Amount
                 </th>
+                <th className="px-4 py-2" />
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -295,6 +321,24 @@ function CategoryCard({
                       className={`px-4 py-2 text-right font-mono whitespace-nowrap ${positive ? "text-green-600" : "text-red-600"}`}
                     >
                       {text}
+                    </td>
+                    <td className="px-4 py-2 text-right">
+                      {sub.subcategory_id != null && !isUncatSub && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (
+                              confirm(
+                                `Delete subcategory "${sub.subcategory}"? Transactions will become uncategorized.`
+                              )
+                            )
+                              onDeleteSubcategory(sub.subcategory_id!);
+                          }}
+                          className="text-xs text-gray-400 hover:text-red-600"
+                        >
+                          Delete
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );
@@ -418,6 +462,24 @@ export default function CategoriesPage() {
         delete next[subcategoryId];
         return next;
       });
+    }
+  }
+
+  async function handleDeleteCategory(categoryId: number) {
+    try {
+      await deleteCategory(categoryId);
+      setRows((prev) => prev.filter((r) => r.category_id !== categoryId));
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Failed to delete category");
+    }
+  }
+
+  async function handleDeleteSubcategory(subcategoryId: number) {
+    try {
+      await deleteSubcategory(subcategoryId);
+      setRows((prev) => prev.filter((r) => r.subcategory_id !== subcategoryId));
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Failed to delete subcategory");
     }
   }
 
@@ -647,6 +709,8 @@ export default function CategoriesPage() {
               subSortBy={subSortBy}
               onClassificationChange={handleClassificationChange}
               onSubclassificationChange={handleSubclassificationChange}
+              onDeleteCategory={handleDeleteCategory}
+              onDeleteSubcategory={handleDeleteSubcategory}
               subcategoryOverrides={subcategoryOverrides}
             />
           ))}

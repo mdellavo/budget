@@ -213,6 +213,15 @@ export async function updateMerchant(id: number, body: MerchantUpdateBody): Prom
   );
 }
 
+export async function deleteMerchant(id: number): Promise<void> {
+  await handleResponse<void>(
+    await fetch(`${BASE}/merchants/${id}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    })
+  );
+}
+
 export async function enrichMerchantPlaces(id: number): Promise<{ status: string }> {
   return handleResponse<{ status: string }>(
     await fetch(`${BASE}/merchants/${id}/enrich-places`, {
@@ -558,6 +567,15 @@ export async function updateCardHolder(
   );
 }
 
+export async function deleteCardholder(id: number): Promise<void> {
+  await handleResponse<void>(
+    await fetch(`${BASE}/cardholders/${id}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    })
+  );
+}
+
 export interface TransactionUpdateBody {
   description: string;
   merchant_name: string | null;
@@ -565,8 +583,11 @@ export interface TransactionUpdateBody {
   subcategory: string | null;
   notes: string | null;
   card_number?: string | null;
-  tags?: string[];
+  tags?: string[] | null;
   is_excluded?: boolean;
+  is_recurring?: boolean | null;
+  is_refund?: boolean | null;
+  is_international?: boolean | null;
   suspicious_override?: boolean;
   low_confidence_override?: boolean;
   linked_transaction_id?: number | null;
@@ -751,6 +772,24 @@ export async function setSubcategoryClassification(
   );
 }
 
+export async function deleteCategory(id: number): Promise<void> {
+  await handleResponse<void>(
+    await fetch(`${BASE}/categories/${id}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    })
+  );
+}
+
+export async function deleteSubcategory(id: number): Promise<void> {
+  await handleResponse<void>(
+    await fetch(`${BASE}/subcategories/${id}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    })
+  );
+}
+
 export async function listBudgets(month?: string): Promise<BudgetsResponse> {
   const qs = month ? `?month=${month}` : "";
   return handleResponse<BudgetsResponse>(
@@ -861,6 +900,25 @@ export async function fetchTags(): Promise<{ items: string[] }> {
     await fetch(`${BASE}/tags`, { headers: authHeaders() })
   );
   return { items: res.items.map((t) => t.name) };
+}
+
+export async function renameTag(name: string, newName: string): Promise<{ name: string }> {
+  return handleResponse<{ name: string }>(
+    await fetch(`${BASE}/tags/${encodeURIComponent(name)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ new_name: newName }),
+    })
+  );
+}
+
+export async function deleteTag(name: string): Promise<void> {
+  await handleResponse<void>(
+    await fetch(`${BASE}/tags/${encodeURIComponent(name)}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    })
+  );
 }
 
 export async function rematchTransfers(): Promise<{ pairs_linked: number }> {

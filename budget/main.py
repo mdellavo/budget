@@ -1363,6 +1363,21 @@ async def update_merchant(
     return _merchant_row(merchant, transaction_count, total_amount)
 
 
+@app.delete("/merchants/{merchant_id}", status_code=204)
+async def delete_merchant(
+    merchant_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    mq = MerchantQueries(db, user_id=current_user.id)
+    deleted = await mq.delete(merchant_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Merchant not found")
+    await db.commit()
+    await AiSummaryCacheQueries(db, user_id=current_user.id).invalidate_all()
+    await db.commit()
+
+
 @app.get("/categories")
 async def list_categories(
     date_from: str | None = Query(None),
@@ -1998,8 +2013,11 @@ class TransactionUpdate(BaseModel):
     subcategory: str | None  # None = clear subcategory
     notes: str | None  # None = clear notes
     card_number: str | None = None  # None = clear cardholder
-    tags: list[str] = []
+    tags: list[str] | None = None  # None = no change; [] = clear all tags
     is_excluded: bool | None = None
+    is_recurring: bool | None = None
+    is_refund: bool | None = None
+    is_international: bool | None = None
     suspicious_override: bool | None = None
     low_confidence_override: bool | None = None
     linked_transaction_id: int | None = None  # sentinel: missing = not updated
@@ -2022,6 +2040,12 @@ async def update_transaction(
     tx.notes = body.notes
     if body.is_excluded is not None:
         tx.is_excluded = body.is_excluded
+    if body.is_recurring is not None:
+        tx.is_recurring = body.is_recurring
+    if body.is_refund is not None:
+        tx.is_refund = body.is_refund
+    if body.is_international is not None:
+        tx.is_international = body.is_international
     if body.suspicious_override is not None:
         tx.suspicious_override = body.suspicious_override
     if body.low_confidence_override is not None:
@@ -2057,8 +2081,9 @@ async def update_transaction(
     else:
         tx.cardholder_id = None
 
-    # Tags
-    await txq.set_transaction_tags(tx, body.tags)
+    # Tags (None = no change, list = replace)
+    if body.tags is not None:
+        await txq.set_transaction_tags(tx, body.tags)
 
     # Transfer link: bidirectional set/clear
     if body.linked_transaction_id is not None:
@@ -2410,6 +2435,40 @@ async def list_tags(
     }
 
 
+class TagRename(BaseModel):
+    new_name: str
+
+
+@app.patch("/tags/{name}", status_code=200)
+async def rename_tag(
+    name: str,
+    body: TagRename,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    txq = TransactionQueries(db, user_id=current_user.id)
+    renamed = await txq.rename_tag(name, body.new_name.strip().lower())
+    if not renamed:
+        raise HTTPException(
+            status_code=404, detail="Tag not found or new name already exists"
+        )
+    await db.commit()
+    return {"name": body.new_name.strip().lower()}
+
+
+@app.delete("/tags/{name}", status_code=204)
+async def delete_tag(
+    name: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    txq = TransactionQueries(db, user_id=current_user.id)
+    deleted = await txq.delete_tag(name)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Tag not found")
+    await db.commit()
+
+
 class ParseQueryRequest(BaseModel):
     query: str
 
@@ -2617,6 +2676,19 @@ async def update_cardholder(
     }
 
 
+@app.delete("/cardholders/{cardholder_id}", status_code=204)
+async def delete_cardholder(
+    cardholder_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    chq = CardHolderQueries(db, user_id=current_user.id)
+    deleted = await chq.delete(cardholder_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Card holder not found")
+    await db.commit()
+
+
 @app.post("/ai/parse-query")
 async def parse_query_endpoint(
     body: ParseQueryRequest,
@@ -2732,6 +2804,36 @@ async def update_subcategory(
     await AiSummaryCacheQueries(db, user_id=current_user.id).invalidate_all()
     await db.commit()
     return {"id": subcategory_id, "classification": body.classification}
+
+
+@app.delete("/categories/{category_id}", status_code=204)
+async def delete_category(
+    category_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    cq = CategoryQueries(db, user_id=current_user.id)
+    deleted = await cq.delete_category(category_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Category not found")
+    await db.commit()
+    await AiSummaryCacheQueries(db, user_id=current_user.id).invalidate_all()
+    await db.commit()
+
+
+@app.delete("/subcategories/{subcategory_id}", status_code=204)
+async def delete_subcategory(
+    subcategory_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    cq = CategoryQueries(db, user_id=current_user.id)
+    deleted = await cq.delete_subcategory(subcategory_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Subcategory not found")
+    await db.commit()
+    await AiSummaryCacheQueries(db, user_id=current_user.id).invalidate_all()
+    await db.commit()
 
 
 @app.get("/budgets")
@@ -3197,6 +3299,7 @@ async def simplefin_sync_progress(
         "enriched_rows": sync.enriched_rows,
         "skipped_duplicates": sync.skipped_duplicates,
         "status": sync.status,
+        "error_message": sync.error_message,
         "complete": sync.status in ("complete", "failed", "aborted"),
         "aborted": sync.status == "aborted",
     }
@@ -3302,6 +3405,7 @@ async def simplefin_list_syncs(
                 "enriched_rows": s.enriched_rows,
                 "skipped_duplicates": s.skipped_duplicates,
                 "status": s.status,
+                "error_message": s.error_message,
             }
             for s in syncs
         ]
