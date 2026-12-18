@@ -50,3 +50,11 @@ Thumbs.db
 
 # desloppify
 .desloppify/
+
+# Terraform: state and variable files can contain secrets
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
