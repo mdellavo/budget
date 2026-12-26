@@ -1,151 +1,142 @@
 # Changelog
 
-Changes by date, generated from the git history by `scripts/changelog.sh`.
+Notable changes by date. Add an entry under the date when you make a notable change.
 
 ## 2026-12-26
 
-- Add generated changelog script and workflow (13b81c3)
-- Add GitHub Pages landing page (e50409d)
-- Refresh README and add AGENTS.md (e5a299a)
-- Fix Docker image and env setup (3e4ff99)
-- Require sqlalchemy[asyncio] so greenlet is installed (fa2708d)
+- Fixed the backend CI failure by requiring `sqlalchemy[asyncio]` so greenlet is installed
+- Fixed the Docker image to include Alembic migrations and scripts, and passed `SECRET_KEY` and the Google keys through docker-compose
+- Added a root `.env.example`, `AGENTS.md`, this changelog and a GitHub Pages landing page, and rewrote the README
 
 ## 2026-12-18
 
-- Ignore Terraform state and variable files (217f104)
+- Stopped tracking Terraform state and variable files, which can contain secrets
 
 ## 2026-12-02
 
-- Commit pending work in progress (f79485f)
+- Added deleting merchants, cardholders, categories and subcategories, and renaming and deleting tags
+- Recorded error and warning messages on SimpleFIN syncs
+- Made `dev.sh` open the frontend in Chrome once the dev server is up
 
 ## 2026-06-10
 
-- Fix TestSimplefinRoutes tests failing in CI due to missing Redis (95cf2b1)
-- Add Last Month preset shortcut to Overview date filter bar (8d253cf)
+- Added a Last Month preset to the Overview date filter
+- Fixed SimpleFIN route tests that failed in CI without Redis
 
 ## 2026-04-04
 
-- Fix merchant duplicate UNIQUE constraint error during concurrent enrichment (2c77f22)
+- Fixed a merchant UNIQUE constraint error when concurrent enrichment batches create the same merchant
 
 ## 2026-04-03
 
-- Add cancel and restart for in-progress SimpleFIN syncs (7303333)
-- Fix test_queries to match new merchant (name, location) identity (e81903b)
-- Add Google Places merchant enrichment and name+location uniqueness (a5c3ce4)
+- Added cancel and restart for in-progress SimpleFIN syncs
+- Made merchants unique by name and location, with Claude extracting the location from bank descriptions
+- Added Google Places merchant enrichment (address, phone, place type) with a manual Enrich button, active when `GOOGLE_PLACES_API_KEY` is set
 
 ## 2026-03-30
 
-- Fix all frontend ESLint warnings (90c2fee)
-- Add ATM Fee Report, SimpleFIN re-enrich all, and scheduled sync deduplication (38ade1f)
+- Added the ATM Fee Report page, which finds surcharges embedded in ATM withdrawals
+- Added a "Re-enrich all" action for SimpleFIN-synced transactions
+- Fixed duplicate scheduled SimpleFIN syncs by keeping exactly one schedule per connection and skipping syncs that ran too recently
+- Fixed all frontend ESLint warnings
 
 ## 2026-03-23
 
-- Fix Over/Under calculation for negative expense amounts (c243640)
-- Restructure Forecast 'This Month' section with individual recurring items (1dd637c)
+- Restructured the Forecast "This Month" section to list individual recurring charges under each fixed category
+- Fixed the forecast Over/Under calculation for negative expense amounts
 
 ## 2026-03-22
 
-- Add expand/collapse to 'This month' forecast category rows (cf503bc)
-- Fix forecast 'This month' to use flat cost for fixed items, group by Fixed/Variable (c768754)
-- Group forecast cash flow items under Fixed / Variable sub-sections (bcb0e69)
-- Fix Overview page race condition: MTD selected but all-time data loads (c3998c9)
-- Add AI summary to Forecast page (b37ece3)
-- Pass page context to ReportSummarizer for tailored AI summaries (408d98a)
-- Add dismiss button to Low Confidence Review page (cdb94e0)
-- Auto-fill category when subcategory is selected in edit modal (3826b92)
-- Add collapse/expand toggle to AI summary card (ef7f9fb)
-- Confirm sync when last sync was within 4 hours (a9ac191)
-- Fix duplicate SimpleFIN syncs from scheduler restarts (c14ab1a)
-- Add startup log message to all RQ job entry points (444aae6)
-- Fix datetime display to respect user timezone (0b8ba2e)
-- Add scheduled SimpleFIN auto-sync via rq-scheduler (9512d54)
-- Add Forecast page and fix CARD pattern recognition (0152738)
+- Added the Forecast page with end-of-month projections by category and a 3-month cash flow forecast, plus an AI summary
+- Added scheduled SimpleFIN auto-sync via rq-scheduler, with an on/off toggle and an adjustable interval
+- Fixed duplicate SimpleFIN syncs caused by scheduler restarts, and added a confirmation when syncing again within 4 hours
+- Added a dismiss button to the Low Confidence Review page, a collapsible AI summary card and category auto-fill when picking a subcategory
+- Fixed timestamps to display in the user's timezone and fixed the Overview page loading all-time data when Month to date was selected
+- Made AI summaries tailor their content to each report page
 
 ## 2026-03-21
 
-- Add unified Alerts page with pattern-based anomaly detection (6b91c36)
-- Fix report links, overview defaults, and AI summary improvements (804fc5d)
-- Fix mypy errors and add suspicious/low-confidence transaction UI (2d87421)
+- Added a unified Alerts page that combines Claude's suspicious flags with rule-based alerts for unusual amounts, new merchants, bill increases and possible duplicates
+- AI summaries now link to filtered transaction views
+- Fixed uncategorized transaction links, the sign of Overview expenses and the net change calculation, and made Overview default to month-to-date
+- Fixed all mypy errors
 
 ## 2026-03-16
 
-- Fix pending flag for transactions in SimpleFIN transactions[] array (d0e2545)
-- Add suspicious transaction dismiss and merchant safe actions (3f7c485)
+- Added "Not suspicious" and "Never flag this merchant" actions to suppress suspicious-transaction false positives
+- Fixed the pending flag for SimpleFIN transactions that are still marked pending
 
 ## 2026-03-14
 
-- Add SimpleFIN sync improvements: per-account toggle, re-enrich, and date extraction (8086170)
+- Added per-account SimpleFIN sync toggles and re-enrichment of a sync
+- Corrected posting delays by using the transaction date found in SimpleFIN descriptions
 
 ## 2026-03-12
 
-- Add confidence score, suspicious score, SimpleFIN sync, and report pages (2c12ebe)
+- Added SimpleFIN Bridge integration for connecting and syncing bank accounts
+- Added Claude confidence and suspicious scores to transactions, with Low Confidence Review and Suspicious Transactions pages
 
 ## 2026-03-08
 
-- Track token usage on AI summary cache and display on debug page (908a75a)
-- Add transaction histogram, advanced filters panel, and empty-state improvements (1726888)
-- Skip AI summary API calls when underlying data is empty (922581f)
-- Add import detail page with stats and monthly histogram (0fd6876)
-- Add Alembic migrations, mixed categories, import delete, and misc features (f520221)
+- Switched schema management to Alembic, with migrations applied automatically on startup
+- Added the Mixed Categories page and deleting an import
+- Added an import detail page with stats and a monthly histogram
+- Added a transaction histogram and a "More filters" panel to the Transactions page
+- Tracked AI summary token usage on the Debug page and skipped AI summary calls when there is no data
 
 ## 2026-03-07
 
-- Add enrichment batch tracking and Debug page (768e116)
+- Added per-batch token tracking for enrichment and a Debug page showing estimated API cost
 
 ## 2026-03-04
 
-- Fix test_upsert_reimport_resets to reflect upsert-by-fingerprint behaviour (180a264)
-- Add paired transfer linking with Transfers audit page (7a94e3b)
-- Add Tags page, Duplicates page, sidebar reorder, and help coverage (b4fb2a8)
+- Added paired transfer linking and a Transfers audit page
+- Added Tags and Duplicates pages, and reordered the sidebar
 
 ## 2026-03-03
 
-- Switch transaction import from INSERT IGNORE to upsert by fingerprint (e3b2759)
-- Add AI summaries, yearly reports, sidebar grouping, and UX improvements (e185b18)
-- Add markdown in AI summaries, AiSummaryCard component, and tests (5882901)
+- Added AI summaries to the Budgets, Categories, Recurring and Trends pages, plus a Yearly report page
+- Re-importing a CSV now updates enriched fields instead of skipping existing rows
+- Rendered markdown in AI summaries through a shared summary card component
+- Grouped the sidebar into labelled sections and added transaction tags and extra transaction fields
 
 ## 2026-03-02
 
-- Add GitHub Actions CI for backend and frontend tests (466e881)
-- Add YearlyPage, SpendingChart, fixed-point math, and comprehensive tests (c2de92e)
+- Added GitHub Actions CI for backend and frontend tests
+- Added the Yearly page and a reusable sunburst chart, and switched amount arithmetic to fixed-point
 
 ## 2026-02-28
 
-- Fix budget pie chart overlapping progress bars (561b48c)
-- Add Transfer category, budget pie chart, and transaction sum (0e2c034)
+- Added a Transfer category that is excluded from income and expense analytics
+- Added a needs/wants/savings chart to the Budget page and a filtered total on the Transactions page
+- Fixed the budget pie chart overlapping the progress bars
 
 ## 2026-02-27
 
-- Add Overview date filtering, chart drill-through, ATM category, and update docs (dd7b173)
+- Added Overview date filtering, clickable chart drill-through and income/expense breakdown tables
+- Added an ATM Withdrawal category and cost summaries on the Recurring page
 
 ## 2026-02-26
 
-- Add budgets, category classification, and Budget Wizard (814064f)
-- Add help page and contextual help icons (e3f846b)
+- Added budgets, Need/Want category classification and the Budget Wizard
+- Added a Help page and contextual help icons on every page
 
 ## 2026-02-25
 
-- Add auth tests: login flows, Google OAuth, and endpoint protection (24b83f6)
-- add frontend env (29a947a)
-- Add Google OAuth sign-in and update README (936364b)
-- Enforce NOT NULL on all user_id foreign keys (724f312)
+- Added Google OAuth sign-in
+- Made `user_id` required on all user-owned records
+- Added auth tests for login, Google OAuth and endpoint protection
 
 ## 2026-02-23
 
-- touch (dac868a)
-- TrendPage: 5-year default range + URL search param state (841aeb3)
-- Add Trends page with month-over-month expense line chart by category (d47106c)
-- Add autocomplete to TransactionsPage filter bar for merchant, category, subcategory, and account (58dafaf)
-- Add cardholder filter autocomplete to TransactionsPage (8b63995)
-- Add in-progress import spinner to Sidebar (f936602)
-- Add Re-enrich Import feature (49a12c7)
-- Add CardHolder feature with full test coverage (a8de353)
+- Added the Card Holders page, with card numbers extracted during enrichment
+- Added the Trends page with a month-over-month expense chart by category
+- Added re-enrichment of a whole import and an in-progress import spinner in the sidebar
+- Added autocomplete to the Transactions filter bar
 
 ## 2026-02-22
 
-- Add re-enrichment endpoint and tests (54af652)
-- Add raw_description field to preserve original CSV transaction text (2db1a3d)
-- Move 'Merge duplicates' from sidebar to MerchantsPage header (55dc6d9)
-- Refactor backend architecture, add test suite, and tooling (4b680ad)
-- Add frontend linting, formatting, and type-checking infrastructure (71fa8c3)
-- initial import (7157fae)
+- Initial import of the app
+- Split the backend into query and AI layers and added the pytest suite
+- Added frontend linting, formatting, type-checking and Vitest tests
+- Added transaction re-enrichment and preserved the original raw description

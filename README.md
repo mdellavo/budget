@@ -108,7 +108,7 @@ Note: the Terraform passes a `postgresql+asyncpg://` URL to the API, but `asyncp
 
 ## Changelog
 
-[CHANGELOG.md](CHANGELOG.md) is generated from git history by `scripts/changelog.sh`, and a GitHub Actions workflow regenerates it on every push to `main`. Don't edit it by hand.
+[CHANGELOG.md](CHANGELOG.md) lists notable changes by date and is maintained by hand.
 
 ## Roadmap
 

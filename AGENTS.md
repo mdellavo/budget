@@ -29,7 +29,6 @@ Budget is a self-hosted personal finance app. Transactions come in by CSV upload
 | `frontend/src/api/client.ts` | Typed API client (base path `/api`, which Vite proxies to `:8000`) |
 | `frontend/src/mocks/` | MSW handlers for frontend tests |
 | `scripts/seed_user.py` | Create a login user |
-| `scripts/changelog.sh` | Generates `CHANGELOG.md` |
 
 ## Commands
 
@@ -72,7 +71,7 @@ Use Node 20, the version CI uses. Many frontend tests fail on much newer Node re
 2. For a user-facing change, also update the Help page (`frontend/src/pages/HelpPage.tsx`) and the README Features list.
 3. Before finishing, run `./venv/bin/pytest`, `npm test -- --run`, `npm run typecheck`, `npm run lint` and `npm run format:check`.
 4. CI (`.github/workflows/ci.yml`) runs the API and query tests and the frontend checks on every push and pull request.
-5. `CHANGELOG.md` is generated from git history by `scripts/changelog.sh`, and the changelog workflow regenerates it on push to `main`. Don't edit it by hand. Write clear, imperative commit subjects, because each one becomes a changelog line.
+5. `CHANGELOG.md` is maintained by hand. For a notable change, add a short past-tense bullet under today's date (`## YYYY-MM-DD`, newest first), creating the heading if it doesn't exist yet.
 
 ## Safety
 
