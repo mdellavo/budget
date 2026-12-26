@@ -114,3 +114,7 @@ Note: the Terraform passes a `postgresql+asyncpg://` URL to the API, but `asyncp
 
 - [ ] Savings opportunity detection: unused subscriptions, redundant services, category benchmarking
 - [ ] Goal tracking and scenario modeling
+
+## License
+
+Licensed under the GNU General Public License v3.0 or later. See [LICENSE](LICENSE).

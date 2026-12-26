@@ -7,6 +7,7 @@ Notable changes by date. Add an entry under the date when you make a notable cha
 - Fixed the backend CI failure by requiring `sqlalchemy[asyncio]` so greenlet is installed
 - Fixed the Docker image to include Alembic migrations and scripts, and passed `SECRET_KEY` and the Google keys through docker-compose
 - Added a root `.env.example`, `AGENTS.md`, this changelog and a GitHub Pages landing page, and rewrote the README
+- Licensed the project under the GNU General Public License v3.0 or later
 
 ## 2026-12-18
 
