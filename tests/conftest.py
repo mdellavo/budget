@@ -43,7 +43,7 @@ async def engine():
         # Fixtures use user_id=1; PostgreSQL enforces the FK (SQLite does not).
         await conn.execute(
             insert(User).values(
-                email="test@example.com", name="Test", password_hash="!"
+                email="fixture-user@example.com", name="Test", password_hash="!"
             )
         )
     yield eng

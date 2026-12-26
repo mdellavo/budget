@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from statistics import median as _median
-from typing import Literal
+from typing import Any, Literal
 
 import redis as _redis  # type: ignore[import-untyped]
 from fastapi import (
@@ -282,6 +282,12 @@ def _prev_month(month: str) -> str:
     if mon == 1:
         return f"{year - 1}-12"
     return f"{year}-{(mon - 1):02d}"
+
+
+async def _in_order(*aws: Any) -> list[Any]:
+    """Await one after another. An AsyncSession can't run queries concurrently,
+    so asyncio.gather() over queries on the same session is unsafe."""
+    return [await aw for aw in aws]
 
 
 def _month_date_range(month: str) -> tuple[str, str]:
@@ -586,7 +592,7 @@ async def get_forecast_summary(
             return cached
 
     fq = ForecastQueries(db, user_id=current_user.id)
-    current_month, cash_flow = await asyncio.gather(
+    current_month, cash_flow = await _in_order(
         fq.get_current_month_projection(),
         fq.get_cash_flow_forecast(),
     )
@@ -734,7 +740,7 @@ async def get_monthly_report(
     current_user: User = Depends(get_current_user),
 ):
     aq = AnalyticsQueries(db, user_id=current_user.id)
-    stats, prev_stats, rows, prev_rows = await asyncio.gather(
+    stats, prev_stats, rows, prev_rows = await _in_order(
         aq.get_month_stats(month),
         aq.get_month_stats(_prev_month(month)),
         aq.get_category_breakdown(month),
@@ -759,13 +765,13 @@ async def get_monthly_summary(
     aq = AnalyticsQueries(db, user_id=current_user.id)
     date_from, date_to = _month_date_range(month)
 
-    stats, prev_stats, rows, prev_rows = await asyncio.gather(
+    stats, prev_stats, rows, prev_rows = await _in_order(
         aq.get_month_stats(month),
         aq.get_month_stats(_prev_month(month)),
         aq.get_category_breakdown(month),
         aq.get_category_breakdown(_prev_month(month)),
     )
-    expense_merchants, income_sources, budgets = await asyncio.gather(
+    expense_merchants, income_sources, budgets = await _in_order(
         aq.get_expenses_by_merchant(date_from, date_to),
         aq.get_income_by_merchant(date_from, date_to),
         BudgetQueries(db, user_id=current_user.id).list_with_spending(month),
@@ -843,7 +849,7 @@ async def get_yearly_report(
     current_user: User = Depends(get_current_user),
 ):
     aq = AnalyticsQueries(db, user_id=current_user.id)
-    stats, prev_stats, rows, prev_rows = await asyncio.gather(
+    stats, prev_stats, rows, prev_rows = await _in_order(
         aq.get_year_stats(year),
         aq.get_year_stats(str(int(year) - 1)),
         aq.get_year_category_breakdown(year),
@@ -869,19 +875,17 @@ async def get_yearly_summary(
     date_from, date_to = f"{year}-01-01", f"{year}-12-31"
     month_keys = [f"{year}-{m:02d}" for m in range(1, 13)]
 
-    stats, prev_stats, rows, prev_rows = await asyncio.gather(
+    stats, prev_stats, rows, prev_rows = await _in_order(
         aq.get_year_stats(year),
         aq.get_year_stats(str(int(year) - 1)),
         aq.get_year_category_breakdown(year),
         aq.get_year_category_breakdown(str(int(year) - 1)),
     )
-    expense_merchants, income_sources = await asyncio.gather(
+    expense_merchants, income_sources = await _in_order(
         aq.get_expenses_by_merchant(date_from, date_to),
         aq.get_income_by_merchant(date_from, date_to),
     )
-    monthly_stats = list(
-        await asyncio.gather(*[aq.get_month_stats(m) for m in month_keys])
-    )
+    monthly_stats = list(await _in_order(*[aq.get_month_stats(m) for m in month_keys]))
 
     report = _build_yearly_report(year, stats, prev_stats, rows, prev_rows)
 
@@ -962,7 +966,7 @@ async def get_overview_summary(
 
     aq = AnalyticsQueries(db, user_id=current_user.id)
     summary = await aq.get_overview_summary(date_from, date_to)
-    income_rows, expense_rows, income_cat_rows = await asyncio.gather(
+    income_rows, expense_rows, income_cat_rows = await _in_order(
         aq.get_income_by_merchant(date_from, date_to),
         aq.get_expenses_by_category(date_from, date_to),
         aq.get_income_by_category(date_from, date_to),
@@ -1981,7 +1985,7 @@ async def list_transactions(
         suspicious=suspicious,
         pending=pending,
     )
-    total_count, total_amount = await asyncio.gather(
+    total_count, total_amount = await _in_order(
         txq.count(conditions),
         txq.sum(conditions),
     )
@@ -3000,7 +3004,7 @@ async def get_budget_summary(
 
     bq = BudgetQueries(db, user_id=current_user.id)
     aq = AnalyticsQueries(db, user_id=current_user.id)
-    rows, stats = await asyncio.gather(
+    rows, stats = await _in_order(
         bq.list_with_spending(month),
         aq.get_month_stats(month),
     )

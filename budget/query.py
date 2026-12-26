@@ -38,6 +38,11 @@ def _paginate(rows: Sequence, limit: int) -> tuple[list, bool, int | None]:
     return items, has_more, next_cursor
 
 
+def _as_date(value: date | str) -> date:
+    """Accept ISO date strings from callers; PostgreSQL won't compare DATE to text."""
+    return date.fromisoformat(value) if isinstance(value, str) else value
+
+
 class AnalyticsQueries:
     def __init__(self, db: AsyncSession, user_id: int | None = None) -> None:
         self.db = db
@@ -79,9 +84,9 @@ class AnalyticsQueries:
             .order_by(Transaction.date)
         )
         if date_from is not None:
-            stmt = stmt.where(Transaction.date >= date_from)
+            stmt = stmt.where(Transaction.date >= _as_date(date_from))
         if date_to is not None:
-            stmt = stmt.where(Transaction.date <= date_to)
+            stmt = stmt.where(Transaction.date <= _as_date(date_to))
         rows = (await self.db.execute(stmt)).all()
         return rows
 
@@ -241,9 +246,9 @@ class AnalyticsQueries:
         user_filters = self._user_filter()
         date_filters = []
         if date_from:
-            date_filters.append(Transaction.date >= date_from)
+            date_filters.append(Transaction.date >= _as_date(date_from))
         if date_to:
-            date_filters.append(Transaction.date <= date_to)
+            date_filters.append(Transaction.date <= _as_date(date_to))
         transfer_filter = or_(
             Subcategory.category_id.is_(None),
             ~Subcategory.category_id.in_(self._transfer_cat_subq()),
@@ -285,9 +290,9 @@ class AnalyticsQueries:
     ) -> Sequence:
         date_filters = []
         if date_from:
-            date_filters.append(Transaction.date >= date_from)
+            date_filters.append(Transaction.date >= _as_date(date_from))
         if date_to:
-            date_filters.append(Transaction.date <= date_to)
+            date_filters.append(Transaction.date <= _as_date(date_to))
         rows = (
             await self.db.execute(
                 select(
@@ -319,9 +324,9 @@ class AnalyticsQueries:
     ) -> Sequence:
         date_filters = []
         if date_from:
-            date_filters.append(Transaction.date >= date_from)
+            date_filters.append(Transaction.date >= _as_date(date_from))
         if date_to:
-            date_filters.append(Transaction.date <= date_to)
+            date_filters.append(Transaction.date <= _as_date(date_to))
         rows = (
             await self.db.execute(
                 select(
@@ -354,9 +359,9 @@ class AnalyticsQueries:
         """Return merchants ranked by total expense (most negative first)."""
         date_filters = []
         if date_from:
-            date_filters.append(Transaction.date >= date_from)
+            date_filters.append(Transaction.date >= _as_date(date_from))
         if date_to:
-            date_filters.append(Transaction.date <= date_to)
+            date_filters.append(Transaction.date <= _as_date(date_to))
         rows = (
             await self.db.execute(
                 select(
@@ -388,9 +393,9 @@ class AnalyticsQueries:
     ) -> Sequence:
         date_filters = []
         if date_from:
-            date_filters.append(Transaction.date >= date_from)
+            date_filters.append(Transaction.date >= _as_date(date_from))
         if date_to:
-            date_filters.append(Transaction.date <= date_to)
+            date_filters.append(Transaction.date <= _as_date(date_to))
         rows = (
             await self.db.execute(
                 select(
@@ -434,9 +439,9 @@ class CategoryQueries:
         if self.user_id is not None:
             conditions.append(Transaction.user_id == self.user_id)
         if date_from:
-            conditions.append(Transaction.date >= date_from)
+            conditions.append(Transaction.date >= _as_date(date_from))
         if date_to:
-            conditions.append(Transaction.date <= date_to)
+            conditions.append(Transaction.date <= _as_date(date_to))
         if category:
             conditions.append(Category.name.ilike(f"%{category}%"))
         if subcategory:
@@ -1654,9 +1659,9 @@ class TransactionQueries:
         if self.user_id is not None:
             conditions.append(Transaction.user_id == self.user_id)
         if date_from:
-            conditions.append(Transaction.date >= date_from)
+            conditions.append(Transaction.date >= _as_date(date_from))
         if date_to:
-            conditions.append(Transaction.date <= date_to)
+            conditions.append(Transaction.date <= _as_date(date_to))
         if description:
             conditions.append(Transaction.description.ilike(f"%{description}%"))
         if amount_min is not None:
@@ -2174,9 +2179,9 @@ class AtmReportQueries:
             Transaction.payment_channel == "atm",
         ]
         if date_from:
-            filters.append(Transaction.date >= date_from)
+            filters.append(Transaction.date >= _as_date(date_from))
         if date_to:
-            filters.append(Transaction.date <= date_to)
+            filters.append(Transaction.date <= _as_date(date_to))
 
         stmt = select(Transaction).where(*filters).order_by(Transaction.date.desc())
         rows = (await self.db.execute(stmt)).scalars().all()
@@ -3013,9 +3018,9 @@ class AlertQueries:
             if alert_type:
                 a_stmt = a_stmt.where(TransactionAlert.alert_type == alert_type)
             if date_from:
-                a_stmt = a_stmt.where(Transaction.date >= date_from)
+                a_stmt = a_stmt.where(Transaction.date >= _as_date(date_from))
             if date_to:
-                a_stmt = a_stmt.where(Transaction.date <= date_to)
+                a_stmt = a_stmt.where(Transaction.date <= _as_date(date_to))
             cond = _date_cursor_cond(Transaction.date, Transaction.id)
             if cond is not None:
                 a_stmt = a_stmt.where(cond)
@@ -3052,9 +3057,9 @@ class AlertQueries:
             if uid_filter is not None:
                 s_stmt = s_stmt.where(Transaction.user_id == uid_filter)
             if date_from:
-                s_stmt = s_stmt.where(Transaction.date >= date_from)
+                s_stmt = s_stmt.where(Transaction.date >= _as_date(date_from))
             if date_to:
-                s_stmt = s_stmt.where(Transaction.date <= date_to)
+                s_stmt = s_stmt.where(Transaction.date <= _as_date(date_to))
             cond = _date_cursor_cond(Transaction.date, Transaction.id)
             if cond is not None:
                 s_stmt = s_stmt.where(cond)
