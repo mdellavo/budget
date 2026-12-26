@@ -29,6 +29,7 @@ htmlcov/
 # Environments
 .env
 .env.*
+!.env.example
 
 # Database
 *.db
