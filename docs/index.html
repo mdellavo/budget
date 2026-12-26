@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Budget: self-hosted personal finance with Claude</title>
+  <meta name="description" content="A self-hosted personal finance app that imports bank transactions, categorizes them with Claude, and turns them into reports, budgets, alerts and forecasts.">
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --accent: #0f766e;
+      --accent-soft: #ccfbf1;
+      --radius: 14px;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .wrap { width: min(1040px, 100% - 2.5rem); margin-inline: auto; }
+    header { padding: clamp(3rem, 9vw, 6rem) 0 clamp(2rem, 5vw, 3rem); }
+    .eyebrow {
+      display: inline-block;
+      padding: .25rem .7rem;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: .85rem;
+      font-weight: 600;
+    }
+    h1 { font-size: clamp(2.4rem, 6vw, 3.6rem); line-height: 1.1; margin: 1rem 0 .75rem; letter-spacing: -.02em; }
+    .pitch { font-size: clamp(1.1rem, 2.4vw, 1.3rem); color: var(--muted); max-width: 46rem; margin: 0; }
+    .actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 2rem; }
+    .btn {
+      display: inline-flex; align-items: center;
+      padding: .7rem 1.2rem; border-radius: 10px;
+      font-weight: 600; text-decoration: none;
+      border: 1px solid var(--border); color: var(--text); background: var(--surface);
+    }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn:hover { filter: brightness(.96); }
+    .btn:focus-visible { outline: 3px solid var(--accent-soft); outline-offset: 2px; }
+    section { padding: clamp(2rem, 5vw, 3.5rem) 0; }
+    h2 { font-size: 1.6rem; margin: 0 0 1.25rem; letter-spacing: -.01em; }
+    .lead { color: var(--muted); max-width: 46rem; margin-top: 0; }
+    .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.25rem 1.35rem;
+    }
+    .card h3 { margin: 0 0 .4rem; font-size: 1.05rem; }
+    .card p { margin: 0; color: var(--muted); font-size: .95rem; }
+    pre {
+      background: #0f172a; color: #e2e8f0;
+      padding: 1.25rem; border-radius: var(--radius);
+      overflow-x: auto; font-size: .9rem; line-height: 1.55;
+    }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    p code, li code { background: #e2e8f0; padding: .1em .35em; border-radius: 5px; font-size: .9em; }
+    ul.stack { padding-left: 1.2rem; color: var(--muted); }
+    ul.stack li { margin: .3rem 0; }
+    footer { border-top: 1px solid var(--border); padding: 2rem 0 3rem; color: var(--muted); font-size: .9rem; }
+    footer a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header class="wrap">
+    <span class="eyebrow">Open source · self-hosted</span>
+    <h1>Budget</h1>
+    <p class="pitch">A personal finance app you run yourself. It imports your bank transactions, uses Claude to categorize them, and turns them into reports, budgets, alerts and forecasts.</p>
+    <div class="actions">
+      <a class="btn primary" href="https://github.com/mdellavo/budget">View on GitHub</a>
+      <a class="btn" href="#quick-start">Quick start</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="wrap">
+      <h2>What it does</h2>
+      <p class="lead">Upload a CSV export from your bank, or connect accounts through SimpleFIN Bridge. A background worker sends transactions to Claude, which picks the merchant, category, tags and recurring status and scores each one for confidence and suspicious activity. The web app then gives you reports and tools to review and correct the results.</p>
+    </section>
+
+    <section class="wrap">
+      <h2>Key features</h2>
+      <div class="grid">
+        <div class="card"><h3>CSV and SimpleFIN import</h3><p>Claude detects CSV column mappings. SimpleFIN syncs run on demand or on a schedule. Re-imports are deduplicated.</p></div>
+        <div class="card"><h3>AI enrichment</h3><p>Merchant, location, category, tags and recurring detection, plus confidence and suspicious scores for every transaction.</p></div>
+        <div class="card"><h3>Reports</h3><p>Overview with a Sankey money-flow chart, monthly and yearly sunbursts, category trends, recurring charges and ATM fees.</p></div>
+        <div class="card"><h3>Budgets</h3><p>Monthly limits per category with progress and history, plus a Budget Wizard that works from your history or the 50/30/20 rule.</p></div>
+        <div class="card"><h3>Alerts</h3><p>Flags unusual amounts, new merchants, bill increases and possible duplicates, alongside Claude's suspicious-activity flags.</p></div>
+        <div class="card"><h3>Forecasts and summaries</h3><p>End-of-month and 3-month cash flow projections, and cached Claude-written summaries with insights and recommendations.</p></div>
+        <div class="card"><h3>Natural-language search</h3><p>Type "coffee shops last month" and the query becomes transaction filters.</p></div>
+        <div class="card"><h3>Cleanup tools</h3><p>Pages for duplicates, low-confidence results, mixed categories, transfers and merging duplicate merchants.</p></div>
+      </div>
+    </section>
+
+    <section class="wrap" id="quick-start">
+      <h2>Quick start</h2>
+      <p class="lead">You need Docker and an Anthropic API key.</p>
+<pre><code>git clone https://github.com/mdellavo/budget.git
+cd budget
+cp .env.example .env        # set ANTHROPIC_API_KEY and SECRET_KEY
+docker compose up --build   # frontend on http://localhost, API on :8000
+
+# create a login
+docker compose exec api python scripts/seed_user.py \
+  --email you@example.com --name "Your Name" --password yourpassword</code></pre>
+      <p class="lead">The <a href="https://github.com/mdellavo/budget#readme">README</a> covers local development, Google sign-in and the AWS Terraform setup.</p>
+    </section>
+
+    <section class="wrap">
+      <h2>Built with</h2>
+      <ul class="stack">
+        <li>FastAPI, SQLAlchemy (async), SQLite and Alembic</li>
+        <li>Anthropic Claude for enrichment, search and summaries</li>
+        <li>Redis, RQ and rq-scheduler for background jobs</li>
+        <li>React, TypeScript, Tailwind CSS, Vite and Plotly.js</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <a href="https://github.com/mdellavo/budget">github.com/mdellavo/budget</a>
+    </div>
+  </footer>
+</body>
+</html>
