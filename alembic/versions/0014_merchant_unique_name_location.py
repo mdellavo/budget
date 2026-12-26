@@ -17,10 +17,13 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # Recreate merchants table without the old (user_id, name) unique constraint.
-    # recreate="always" handles SQLite which cannot DROP constraints in-place.
-    with op.batch_alter_table("merchants", recreate="always"):
-        pass
+    # Remove the old (user_id, name) unique constraint.
+    if op.get_bind().dialect.name == "sqlite":
+        # SQLite cannot DROP constraints in-place, so recreate the table.
+        with op.batch_alter_table("merchants", recreate="always"):
+            pass
+    else:
+        op.drop_constraint("merchants_user_id_name_key", "merchants", type_="unique")
 
     # Add functional unique index so (user_id, name, COALESCE(location, '')) is
     # unique — merchants with the same name but different locations are distinct,
@@ -33,7 +36,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("DROP INDEX IF EXISTS uq_merchants_user_name_loc")
-    with op.batch_alter_table("merchants", recreate="always") as batch_op:
+    recreate = "always" if op.get_bind().dialect.name == "sqlite" else "auto"
+    with op.batch_alter_table("merchants", recreate=recreate) as batch_op:
         batch_op.create_unique_constraint(
             "uq_merchants_user_id_name", ["user_id", "name"]
         )
