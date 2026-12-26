@@ -2160,8 +2160,8 @@ class AtmReportQueries:
 
     async def get_report(
         self,
-        date_from: str | None = None,
-        date_to: str | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
     ) -> dict:
         """Return fee-bearing ATM transactions and totals for the given period.
 

@@ -1120,11 +1120,11 @@ async def get_atm_report(
 ):
     today = date.today()
     if period == "mtd":
-        date_from: str | None = today.replace(day=1).isoformat()
-        date_to: str | None = today.isoformat()
+        date_from: date | None = today.replace(day=1)
+        date_to: date | None = today
     elif period == "ytd":
-        date_from = today.replace(month=1, day=1).isoformat()
-        date_to = today.isoformat()
+        date_from = today.replace(month=1, day=1)
+        date_to = today
     else:
         date_from = None
         date_to = None

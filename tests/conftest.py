@@ -4,6 +4,7 @@ from decimal import Decimal
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from budget.auth import get_current_user
@@ -16,6 +17,7 @@ from budget.models import (
     Merchant,
     Subcategory,
     Transaction,
+    User,
 )
 
 
@@ -38,6 +40,12 @@ async def engine():
     async with eng.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
+        # Fixtures use user_id=1; PostgreSQL enforces the FK (SQLite does not).
+        await conn.execute(
+            insert(User).values(
+                email="test@example.com", name="Test", password_hash="!"
+            )
+        )
     yield eng
     await eng.dispose()
 
