@@ -1,3 +1,4 @@
+import os
 from datetime import date
 from decimal import Decimal
 
@@ -26,10 +27,16 @@ class _AnonUser:
     name = "Test"
 
 
+# Set TEST_DATABASE_URL (e.g. postgresql+asyncpg://...) to run against another
+# database; its tables are dropped and recreated for every test.
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+
+
 @pytest_asyncio.fixture
 async def engine():
-    eng = create_async_engine("sqlite+aiosqlite:///:memory:")
+    eng = create_async_engine(TEST_DATABASE_URL)
     async with eng.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     yield eng
     await eng.dispose()

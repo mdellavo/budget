@@ -32,7 +32,6 @@ from pydantic import BaseModel
 from rq import Queue as _Queue
 from rq_scheduler import Scheduler as _Scheduler  # type: ignore[import-untyped]
 from sqlalchemy import select
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,6 +48,7 @@ from .ai import (
 )
 from .auth import create_access_token, get_current_user, verify_password
 from .database import AsyncSessionLocal, get_db
+from .dialect import upsert_insert
 from .jobs import (
     _clean_sfin_string,
     enrich_merchant_places_job,
@@ -2386,7 +2386,7 @@ async def re_enrich_transactions(
                     db.add(tag)
                     await db.flush()
                 await db.execute(
-                    sqlite_insert(transaction_tags)
+                    upsert_insert(db, transaction_tags)
                     .values(transaction_id=tx.id, tag_id=tag.id)
                     .on_conflict_do_nothing()
                 )
