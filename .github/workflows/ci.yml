@@ -8,39 +8,75 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
           cache: pip
 
       - run: pip install -r requirements.txt -r requirements-dev.txt
 
-      - run: pytest tests/test_api.py tests/test_queries.py
+      - run: pytest
+
+  backend-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: budget
+          POSTGRES_PASSWORD: budget
+          POSTGRES_DB: budget
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U budget"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Run migrations against Postgres
+        run: alembic upgrade head
+        env:
+          DATABASE_URL: postgresql+asyncpg://budget:budget@localhost:5432/budget
+
+      - name: Create test database
+        run: psql -h localhost -U budget -d budget -c "CREATE DATABASE budget_test"
+        env:
+          PGPASSWORD: budget
+
+      - name: Run tests against Postgres
+        run: pytest
+        env:
+          TEST_DATABASE_URL: postgresql+asyncpg://budget:budget@localhost:5432/budget_test
 
   frontend:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - run: npm ci
-        working-directory: frontend
-
       - run: npm run typecheck
-        working-directory: frontend
-
       - run: npm run lint
-        working-directory: frontend
-
       - run: npm run format:check
-        working-directory: frontend
-
       - run: npm test -- --run
-        working-directory: frontend
+      - run: npm run build
