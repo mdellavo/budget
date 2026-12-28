@@ -134,6 +134,7 @@ export function EditTransactionModal({ tx, onClose, onSaved }: EditTransactionMo
     if (merchantDebounce.current) clearTimeout(merchantDebounce.current);
     const query = form.merchant.trim();
     if (!query) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setMerchantSuggestions([]);
       return;
     }

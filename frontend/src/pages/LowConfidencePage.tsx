@@ -43,6 +43,7 @@ export default function LowConfidencePage() {
   const visibleRows = allRows.filter((tx) => !dismissed.has(tx.id));
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     setError(null);
     setPages([]);

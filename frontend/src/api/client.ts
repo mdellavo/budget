@@ -269,12 +269,7 @@ export interface AccountFilters {
   after?: number;
   limit?: number;
   sort_by?:
-    | "name"
-    | "institution"
-    | "account_type"
-    | "created_at"
-    | "transaction_count"
-    | "total_amount";
+    "name" | "institution" | "account_type" | "created_at" | "transaction_count" | "total_amount";
   sort_dir?: "asc" | "desc";
 }
 

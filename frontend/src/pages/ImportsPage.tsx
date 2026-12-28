@@ -119,6 +119,7 @@ export default function ImportsPage() {
   );
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchFirstPage(appliedFilters, sortBy, sortDir);
   }, [appliedFilters, sortBy, sortDir, fetchFirstPage]);
 

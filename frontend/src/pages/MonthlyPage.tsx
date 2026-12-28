@@ -65,6 +65,7 @@ export default function MonthlyPage() {
 
   useEffect(() => {
     if (!selectedMonth) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoadingReport(true);
     setReport(null);
     getMonthlyReport(selectedMonth)
@@ -75,6 +76,7 @@ export default function MonthlyPage() {
 
   useEffect(() => {
     if (!report || report.summary.transaction_count === 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSummary(null);
       setSummaryLoading(false);
       return;

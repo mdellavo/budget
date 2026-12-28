@@ -2,6 +2,11 @@
 
 Notable changes by date. Add an entry under the date when you make a notable change.
 
+## 2026-12-28
+
+- Upgraded the frontend to React 19 and ESLint 10, along with minor and patch updates to testing, lint and formatting tools
+- Marked the existing data-loading effects that the stricter React Hooks lint rule now flags
+
 ## 2026-12-26
 
 - Fixed the backend CI failure by requiring `sqlalchemy[asyncio]` so greenlet is installed

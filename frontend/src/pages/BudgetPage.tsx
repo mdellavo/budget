@@ -1017,17 +1017,20 @@ export default function BudgetPage() {
   }
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     loadBudgets(month);
   }, [month]);
 
   useEffect(() => {
     if (!loading && budgets.length > 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       loadHistorical(budgets);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, budgets.length]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSummary(null);
     setSummaryLoading(true);
     getBudgetSummary(month)

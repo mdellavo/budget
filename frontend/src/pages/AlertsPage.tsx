@@ -56,6 +56,7 @@ export default function AlertsPage() {
   const visibleItems = allItems.filter((item) => !dismissed.has(item.id));
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     setError(null);
     setPages([]);

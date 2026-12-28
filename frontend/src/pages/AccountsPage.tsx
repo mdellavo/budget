@@ -7,12 +7,7 @@ import type { AccountFilters } from "../api/client";
 import type { AccountItem } from "../types";
 
 type SortKey =
-  | "name"
-  | "institution"
-  | "account_type"
-  | "created_at"
-  | "transaction_count"
-  | "total_amount";
+  "name" | "institution" | "account_type" | "created_at" | "transaction_count" | "total_amount";
 
 const COLUMNS: { label: string; key: SortKey; rightAlign?: boolean }[] = [
   { label: "Name", key: "name" },
@@ -387,6 +382,7 @@ export default function AccountsPage() {
   );
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchFirstPage(appliedFilters, sortBy, sortDir);
   }, [appliedFilters, sortBy, sortDir, fetchFirstPage]);
 

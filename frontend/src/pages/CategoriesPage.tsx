@@ -390,11 +390,13 @@ export default function CategoriesPage() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchRows(appliedFilters);
   }, [appliedFilters, fetchRows]);
 
   useEffect(() => {
     if (rows.length === 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSummary(null);
       setSummaryLoading(false);
       return;
