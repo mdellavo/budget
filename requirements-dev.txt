@@ -6,5 +6,5 @@ pre-commit>=4.7.0
 black>=24.0
 isort>=5.13
 mypy>=1.0
-flake8>=7.0
+flake8>=7.5.0
 types-python-jose
