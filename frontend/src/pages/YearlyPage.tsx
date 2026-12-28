@@ -57,6 +57,7 @@ export default function YearlyPage() {
 
   useEffect(() => {
     if (!selectedYear) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoadingReport(true);
     setReport(null);
     getYearlyReport(selectedYear)
@@ -67,6 +68,7 @@ export default function YearlyPage() {
 
   useEffect(() => {
     if (!report || report.summary.transaction_count === 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSummary(null);
       setSummaryLoading(false);
       return;

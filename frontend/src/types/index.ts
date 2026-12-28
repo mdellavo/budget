@@ -38,15 +38,7 @@ export interface TransactionItem {
   is_refund: boolean;
   is_international: boolean;
   payment_channel:
-    | "purchase"
-    | "refund"
-    | "fee"
-    | "interest"
-    | "p2p"
-    | "atm"
-    | "transfer"
-    | "payroll"
-    | null;
+    "purchase" | "refund" | "fee" | "interest" | "p2p" | "atm" | "transfer" | "payroll" | null;
   raw_description: string | null;
   cardholder_name: string | null;
   card_number: string | null;
@@ -480,11 +472,7 @@ export interface SimplefinAccountsResponse {
 }
 
 export type AlertType =
-  | "suspicious"
-  | "unusual_amount"
-  | "new_merchant"
-  | "bill_increase"
-  | "possible_duplicate";
+  "suspicious" | "unusual_amount" | "new_merchant" | "bill_increase" | "possible_duplicate";
 
 export interface TransactionAlertItem {
   id: number;

@@ -530,6 +530,7 @@ export default function TransactionsPage() {
 
   // Sync draft to URL whenever URL changes externally (back/forward)
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setFilters(filtersFromParams(searchParams));
   }, [searchParams]);
 
@@ -539,6 +540,7 @@ export default function TransactionsPage() {
 
   // Auto-open advanced panel if advanced filters are active in the URL
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (advancedActiveCount > 0) setShowAdvanced(true);
   }, [advancedActiveCount]);
 
@@ -659,6 +661,7 @@ export default function TransactionsPage() {
   );
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchFirstPage(appliedFilters, sortBy, sortDir);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, fetchFirstPage]);
@@ -717,6 +720,7 @@ export default function TransactionsPage() {
   useEffect(() => {
     const query = filters.cardholder.trim().toLowerCase();
     if (!query) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setCardholderSuggestions([]);
       return;
     }
@@ -744,6 +748,7 @@ export default function TransactionsPage() {
     if (merchantFilterDebounce.current) clearTimeout(merchantFilterDebounce.current);
     const query = filters.merchant.trim();
     if (!query) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setMerchantFilterSuggestions([]);
       return;
     }

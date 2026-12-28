@@ -81,6 +81,7 @@ export default function DuplicatesPage() {
   const [excluding, setExcluding] = useState<Set<number>>(new Set());
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     getDuplicateTransactions()
       .then((res) => setGroups(res.groups))

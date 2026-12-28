@@ -6,7 +6,7 @@ A self-hosted personal finance app. It imports bank and credit card transactions
 
 - **Backend**: Python 3.13, FastAPI, SQLAlchemy (async) on SQLite or PostgreSQL, Alembic migrations, Anthropic SDK
 - **Jobs**: Redis 7 + RQ worker (enrichment, syncs) + rq-scheduler (scheduled SimpleFIN syncs)
-- **Frontend**: React 18, TypeScript, React Router, Tailwind CSS 4, Vite, Plotly.js
+- **Frontend**: React 19, TypeScript, React Router, Tailwind CSS 4, Vite, Plotly.js
 
 ## Features
 

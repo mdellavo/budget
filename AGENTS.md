@@ -8,7 +8,7 @@ Budget is a self-hosted personal finance app. Transactions come in by CSV upload
 
 - **Backend**: Python 3.13, FastAPI (async), SQLAlchemy 2 (async) on SQLite (aiosqlite) or PostgreSQL (asyncpg), Alembic, Anthropic SDK
 - **Jobs**: Redis + RQ (`enrichment` queue) + rq-scheduler
-- **Frontend**: React 18, TypeScript, React Router 6, Tailwind CSS 4, Vite, Plotly.js (loaded from a CDN in `frontend/index.html`)
+- **Frontend**: React 19, TypeScript, React Router 7, Tailwind CSS 4, Vite, Plotly.js (loaded from a CDN in `frontend/index.html`)
 - **Infra**: Terraform for AWS in `infra/`
 
 ## Layout
