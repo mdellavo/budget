@@ -15,8 +15,11 @@ target_metadata = Base.metadata
 
 # Read DATABASE_URL from environment; strip +aiosqlite for sync migrations
 _db_url = os.getenv("DATABASE_URL", "sqlite:///./budget.db")
+# Migrations run synchronously: swap async drivers for their sync counterparts
 if "+aiosqlite" in _db_url:
     _db_url = _db_url.replace("+aiosqlite", "")
+if "+asyncpg" in _db_url:
+    _db_url = _db_url.replace("+asyncpg", "+psycopg")
 config.set_main_option("sqlalchemy.url", _db_url)
 
 

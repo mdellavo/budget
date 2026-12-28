@@ -4,7 +4,7 @@ A self-hosted personal finance app. It imports bank and credit card transactions
 
 ## Stack
 
-- **Backend**: Python 3.13, FastAPI, SQLAlchemy (async) on SQLite, Alembic migrations, Anthropic SDK
+- **Backend**: Python 3.13, FastAPI, SQLAlchemy (async) on SQLite or PostgreSQL, Alembic migrations, Anthropic SDK
 - **Jobs**: Redis 7 + RQ worker (enrichment, syncs) + rq-scheduler (scheduled SimpleFIN syncs)
 - **Frontend**: React 18, TypeScript, React Router, Tailwind CSS 4, Vite, Plotly.js
 
@@ -39,7 +39,7 @@ cp frontend/.env.example frontend/.env  # frontend (optional)
 | `GOOGLE_CLIENT_ID` | No | Enables Google sign-in |
 | `GOOGLE_PLACES_API_KEY` | No | Enables Google Places merchant enrichment |
 | `REDIS_URL` | No | Defaults to `redis://localhost:6379` |
-| `DATABASE_URL` | No | Defaults to `sqlite+aiosqlite:///./budget.db` |
+| `DATABASE_URL` | No | Defaults to `sqlite+aiosqlite:///./budget.db`; PostgreSQL uses `postgresql+asyncpg://user:pass@host/db` |
 | `VITE_GOOGLE_CLIENT_ID` | No | Frontend: same client ID, shows the Google button |
 | `VITE_LOGODEV_TOKEN` | No | Frontend: [logo.dev](https://logo.dev) token for merchant logos |
 
@@ -53,7 +53,7 @@ This starts the API (`http://localhost:8000`), the frontend (`http://localhost`)
 
 ### Local development
 
-Requirements: Python 3.13, Node 20, and Redis (Docker is the easiest way to get it).
+Requirements: Python 3.13, Node 26 (see `.nvmrc`), and Redis (Docker is the easiest way to get it).
 
 ```bash
 python -m venv venv
@@ -90,7 +90,13 @@ npm run typecheck && npm run lint && npm run format:check
 pre-commit run --all-files        # black, isort, mypy, flake8 and the frontend checks
 ```
 
-`./run-tests.sh` runs all of the above. GitHub Actions (`.github/workflows/ci.yml`) runs the backend API and query tests and the frontend checks on every push and pull request.
+`./run-tests.sh` runs all of the above. GitHub Actions (`.github/workflows/ci.yml`) runs the full backend suite on SQLite and on PostgreSQL 16 (after running the migrations), plus the frontend checks and build, on every push and pull request. Dependabot opens weekly update PRs for GitHub Actions, npm and pip.
+
+To run the backend tests against PostgreSQL, set `TEST_DATABASE_URL`. Its tables are dropped and recreated for each test:
+
+```bash
+TEST_DATABASE_URL=postgresql+asyncpg://budget:budget@localhost:5432/budget_test ./venv/bin/pytest
+```
 
 ## Deploying to AWS
 
@@ -103,8 +109,6 @@ pre-commit run --all-files        # black, isort, mypy, flake8 and the frontend 
 5. Seed the first user with `aws ecs execute-command ... --command "python scripts/seed_user.py ..."`
 
 For a custom domain, set `domain_name` and `acm_certificate_arn` (the certificate must be in `us-east-1`).
-
-Note: the Terraform passes a `postgresql+asyncpg://` URL to the API, but `asyncpg` is not in `requirements.txt` and parts of the backend use SQLite-specific SQL. The AWS path needs work before it will run.
 
 ## Changelog
 

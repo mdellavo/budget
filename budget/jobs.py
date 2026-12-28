@@ -14,10 +14,10 @@ import anthropic
 import requests as _requests  # type: ignore[import-untyped]
 from sqlalchemy import func, select
 from sqlalchemy import update as sa_update
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from .ai import ENRICH_BATCH_SIZE, enricher
 from .database import AsyncSessionLocal
+from .dialect import upsert_insert
 from .models import (
     SimplefinConnection,
     SimplefinSync,
@@ -392,7 +392,7 @@ async def _run_enrichment(
                 fp = _make_fingerprint(
                     account_id, date_val, amount_val, raw_description
                 )
-                stmt = sqlite_insert(Transaction).values(
+                stmt = upsert_insert(db, Transaction).values(
                     account_id=account_id,
                     csv_import_id=csv_import_id,
                     date=date_val,
@@ -441,7 +441,7 @@ async def _run_enrichment(
                         db.add(tag)
                         await db.flush()
                     await db.execute(
-                        sqlite_insert(transaction_tags)
+                        upsert_insert(db, transaction_tags)
                         .values(transaction_id=tx_id, tag_id=tag.id)
                         .on_conflict_do_nothing()
                     )
@@ -1445,7 +1445,7 @@ async def _run_simplefin_sync(
                 external_id = tx.get("id")
 
                 fp = _make_fingerprint(acct_id, tx_date, amount_val, raw_description)
-                stmt = sqlite_insert(Transaction).values(
+                stmt = upsert_insert(db, Transaction).values(
                     account_id=acct_id,
                     date=tx_date,
                     description=description,

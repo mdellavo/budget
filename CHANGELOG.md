@@ -8,6 +8,11 @@ Notable changes by date. Add an entry under the date when you make a notable cha
 - Fixed the Docker image to include Alembic migrations and scripts, and passed `SECRET_KEY` and the Google keys through docker-compose
 - Added a root `.env.example`, `AGENTS.md`, this changelog and a GitHub Pages landing page, and rewrote the README
 - Licensed the project under the GNU General Public License v3.0 or later
+- Added PostgreSQL support: portable date formatting and upserts, the asyncpg and psycopg drivers, and a PostgreSQL-compatible migration 0014
+- Fixed the ATM report and the monthly and yearly summaries failing on PostgreSQL, and stopped running concurrent queries on one database session
+- Upgraded vite, vitest, happy-dom, react-router-dom and typescript-eslint to clear all npm audit advisories, and moved the frontend to Node 26
+- CI now runs the full backend test suite on SQLite and PostgreSQL and builds the frontend, and Dependabot checks dependencies weekly
+- The API Docker image now uses Python 3.13, matching CI
 
 ## 2026-12-18
 

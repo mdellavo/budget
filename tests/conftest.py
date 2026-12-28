@@ -1,8 +1,10 @@
+import os
 from datetime import date
 from decimal import Decimal
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from budget.auth import get_current_user
@@ -15,6 +17,7 @@ from budget.models import (
     Merchant,
     Subcategory,
     Transaction,
+    User,
 )
 
 
@@ -26,11 +29,23 @@ class _AnonUser:
     name = "Test"
 
 
+# Set TEST_DATABASE_URL (e.g. postgresql+asyncpg://...) to run against another
+# database; its tables are dropped and recreated for every test.
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+
+
 @pytest_asyncio.fixture
 async def engine():
-    eng = create_async_engine("sqlite+aiosqlite:///:memory:")
+    eng = create_async_engine(TEST_DATABASE_URL)
     async with eng.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
+        # Fixtures use user_id=1; PostgreSQL enforces the FK (SQLite does not).
+        await conn.execute(
+            insert(User).values(
+                email="fixture-user@example.com", name="Test", password_hash="!"
+            )
+        )
     yield eng
     await eng.dispose()
 

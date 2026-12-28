@@ -6,11 +6,11 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import Row, and_, case, delete, func, or_, select, text, update
-from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from .dialect import format_date, upsert_insert
 from .models import (
     Account,
     AiSummaryCache,
@@ -36,6 +36,11 @@ def _paginate(rows: Sequence, limit: int) -> tuple[list, bool, int | None]:
     items = list(rows[:limit])
     next_cursor = items[-1].id if has_more and items else None
     return items, has_more, next_cursor
+
+
+def _as_date(value: date | str) -> date:
+    """Accept ISO date strings from callers; PostgreSQL won't compare DATE to text."""
+    return date.fromisoformat(value) if isinstance(value, str) else value
 
 
 class AnalyticsQueries:
@@ -79,17 +84,17 @@ class AnalyticsQueries:
             .order_by(Transaction.date)
         )
         if date_from is not None:
-            stmt = stmt.where(Transaction.date >= date_from)
+            stmt = stmt.where(Transaction.date >= _as_date(date_from))
         if date_to is not None:
-            stmt = stmt.where(Transaction.date <= date_to)
+            stmt = stmt.where(Transaction.date <= _as_date(date_to))
         rows = (await self.db.execute(stmt)).all()
         return rows
 
     async def list_months(self) -> list[str]:
         stmt = (
-            select(func.strftime("%Y-%m", Transaction.date).label("month"))
+            select(format_date("%Y-%m", Transaction.date).label("month"))
             .where(*self._user_filter())
-            .group_by(func.strftime("%Y-%m", Transaction.date))
+            .group_by(format_date("%Y-%m", Transaction.date))
             .order_by(text("month DESC"))
         )
         rows = (await self.db.execute(stmt)).all()
@@ -127,11 +132,11 @@ class AnalyticsQueries:
 
     async def get_month_stats(self, month: str) -> dict:
         return await self._get_period_stats(
-            func.strftime("%Y-%m", Transaction.date) == month
+            format_date("%Y-%m", Transaction.date) == month
         )
 
     async def get_category_breakdown(self, month: str) -> Sequence:
-        month_filter = func.strftime("%Y-%m", Transaction.date) == month
+        month_filter = format_date("%Y-%m", Transaction.date) == month
         rows = (
             await self.db.execute(
                 select(
@@ -161,21 +166,19 @@ class AnalyticsQueries:
 
     async def list_years(self) -> list[str]:
         stmt = (
-            select(func.strftime("%Y", Transaction.date).label("year"))
+            select(format_date("%Y", Transaction.date).label("year"))
             .where(*self._user_filter())
-            .group_by(func.strftime("%Y", Transaction.date))
+            .group_by(format_date("%Y", Transaction.date))
             .order_by(text("year DESC"))
         )
         rows = (await self.db.execute(stmt)).all()
         return [r.year for r in rows]
 
     async def get_year_stats(self, year: str) -> dict:
-        return await self._get_period_stats(
-            func.strftime("%Y", Transaction.date) == year
-        )
+        return await self._get_period_stats(format_date("%Y", Transaction.date) == year)
 
     async def get_year_category_breakdown(self, year: str) -> Sequence:
-        year_filter = func.strftime("%Y", Transaction.date) == year
+        year_filter = format_date("%Y", Transaction.date) == year
         rows = (
             await self.db.execute(
                 select(
@@ -208,7 +211,7 @@ class AnalyticsQueries:
         date_from: str | None = None,
         date_to: str | None = None,
     ) -> Sequence:
-        month_col = func.strftime("%Y-%m", Transaction.date)
+        month_col = format_date("%Y-%m", Transaction.date)
         stmt = (
             select(
                 month_col.label("month"),
@@ -243,9 +246,9 @@ class AnalyticsQueries:
         user_filters = self._user_filter()
         date_filters = []
         if date_from:
-            date_filters.append(Transaction.date >= date_from)
+            date_filters.append(Transaction.date >= _as_date(date_from))
         if date_to:
-            date_filters.append(Transaction.date <= date_to)
+            date_filters.append(Transaction.date <= _as_date(date_to))
         transfer_filter = or_(
             Subcategory.category_id.is_(None),
             ~Subcategory.category_id.in_(self._transfer_cat_subq()),
@@ -287,9 +290,9 @@ class AnalyticsQueries:
     ) -> Sequence:
         date_filters = []
         if date_from:
-            date_filters.append(Transaction.date >= date_from)
+            date_filters.append(Transaction.date >= _as_date(date_from))
         if date_to:
-            date_filters.append(Transaction.date <= date_to)
+            date_filters.append(Transaction.date <= _as_date(date_to))
         rows = (
             await self.db.execute(
                 select(
@@ -321,9 +324,9 @@ class AnalyticsQueries:
     ) -> Sequence:
         date_filters = []
         if date_from:
-            date_filters.append(Transaction.date >= date_from)
+            date_filters.append(Transaction.date >= _as_date(date_from))
         if date_to:
-            date_filters.append(Transaction.date <= date_to)
+            date_filters.append(Transaction.date <= _as_date(date_to))
         rows = (
             await self.db.execute(
                 select(
@@ -356,9 +359,9 @@ class AnalyticsQueries:
         """Return merchants ranked by total expense (most negative first)."""
         date_filters = []
         if date_from:
-            date_filters.append(Transaction.date >= date_from)
+            date_filters.append(Transaction.date >= _as_date(date_from))
         if date_to:
-            date_filters.append(Transaction.date <= date_to)
+            date_filters.append(Transaction.date <= _as_date(date_to))
         rows = (
             await self.db.execute(
                 select(
@@ -390,9 +393,9 @@ class AnalyticsQueries:
     ) -> Sequence:
         date_filters = []
         if date_from:
-            date_filters.append(Transaction.date >= date_from)
+            date_filters.append(Transaction.date >= _as_date(date_from))
         if date_to:
-            date_filters.append(Transaction.date <= date_to)
+            date_filters.append(Transaction.date <= _as_date(date_to))
         rows = (
             await self.db.execute(
                 select(
@@ -436,9 +439,9 @@ class CategoryQueries:
         if self.user_id is not None:
             conditions.append(Transaction.user_id == self.user_id)
         if date_from:
-            conditions.append(Transaction.date >= date_from)
+            conditions.append(Transaction.date >= _as_date(date_from))
         if date_to:
-            conditions.append(Transaction.date <= date_to)
+            conditions.append(Transaction.date <= _as_date(date_to))
         if category:
             conditions.append(Category.name.ilike(f"%{category}%"))
         if subcategory:
@@ -1251,11 +1254,11 @@ class CsvImportQueries:
 
         monthly = await self.db.execute(
             select(
-                func.strftime("%Y-%m", Transaction.date).label("month"),
+                format_date("%Y-%m", Transaction.date).label("month"),
                 func.count(Transaction.id).label("count"),
             )
             .where(Transaction.csv_import_id == import_id, *user_filter)
-            .group_by(func.strftime("%Y-%m", Transaction.date))
+            .group_by(format_date("%Y-%m", Transaction.date))
             .order_by(text("month"))
         )
 
@@ -1656,9 +1659,9 @@ class TransactionQueries:
         if self.user_id is not None:
             conditions.append(Transaction.user_id == self.user_id)
         if date_from:
-            conditions.append(Transaction.date >= date_from)
+            conditions.append(Transaction.date >= _as_date(date_from))
         if date_to:
-            conditions.append(Transaction.date <= date_to)
+            conditions.append(Transaction.date <= _as_date(date_to))
         if description:
             conditions.append(Transaction.description.ilike(f"%{description}%"))
         if amount_min is not None:
@@ -1771,11 +1774,11 @@ class TransactionQueries:
 
         result = await self.db.execute(
             select(
-                func.strftime(fmt, Transaction.date).label("bucket"),
+                format_date(fmt, Transaction.date).label("bucket"),
                 func.count(Transaction.id).label("count"),
             )
             .where(*conditions)
-            .group_by(func.strftime(fmt, Transaction.date))
+            .group_by(format_date(fmt, Transaction.date))
             .order_by(text("bucket"))
         )
         return {
@@ -2162,8 +2165,8 @@ class AtmReportQueries:
 
     async def get_report(
         self,
-        date_from: str | None = None,
-        date_to: str | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
     ) -> dict:
         """Return fee-bearing ATM transactions and totals for the given period.
 
@@ -2176,9 +2179,9 @@ class AtmReportQueries:
             Transaction.payment_channel == "atm",
         ]
         if date_from:
-            filters.append(Transaction.date >= date_from)
+            filters.append(Transaction.date >= _as_date(date_from))
         if date_to:
-            filters.append(Transaction.date <= date_to)
+            filters.append(Transaction.date <= _as_date(date_to))
 
         stmt = select(Transaction).where(*filters).order_by(Transaction.date.desc())
         rows = (await self.db.execute(stmt)).scalars().all()
@@ -2226,7 +2229,7 @@ class BudgetQueries:
 
     async def list_with_spending(self, month: str) -> Sequence:
         """Return all budgets with their spending for the given YYYY-MM month."""
-        month_filter = func.strftime("%Y-%m", Transaction.date) == month
+        month_filter = format_date("%Y-%m", Transaction.date) == month
 
         cat_spent = (
             select(func.coalesce(func.sum(-Transaction.amount), 0))
@@ -2315,7 +2318,7 @@ class BudgetQueries:
         if not months:
             return []
         month_count = len(months)
-        month_filter = func.strftime("%Y-%m", Transaction.date).in_(months)
+        month_filter = format_date("%Y-%m", Transaction.date).in_(months)
         user_filter = (
             [Transaction.user_id == self.user_id] if self.user_id is not None else []
         )
@@ -2378,7 +2381,7 @@ class AiSummaryCacheQueries:
         if self.user_id is None:
             return
         await self.db.execute(
-            insert(AiSummaryCache)
+            upsert_insert(self.db, AiSummaryCache)
             .values(
                 user_id=self.user_id,
                 period_type=period_type,
@@ -3015,9 +3018,9 @@ class AlertQueries:
             if alert_type:
                 a_stmt = a_stmt.where(TransactionAlert.alert_type == alert_type)
             if date_from:
-                a_stmt = a_stmt.where(Transaction.date >= date_from)
+                a_stmt = a_stmt.where(Transaction.date >= _as_date(date_from))
             if date_to:
-                a_stmt = a_stmt.where(Transaction.date <= date_to)
+                a_stmt = a_stmt.where(Transaction.date <= _as_date(date_to))
             cond = _date_cursor_cond(Transaction.date, Transaction.id)
             if cond is not None:
                 a_stmt = a_stmt.where(cond)
@@ -3054,9 +3057,9 @@ class AlertQueries:
             if uid_filter is not None:
                 s_stmt = s_stmt.where(Transaction.user_id == uid_filter)
             if date_from:
-                s_stmt = s_stmt.where(Transaction.date >= date_from)
+                s_stmt = s_stmt.where(Transaction.date >= _as_date(date_from))
             if date_to:
-                s_stmt = s_stmt.where(Transaction.date <= date_to)
+                s_stmt = s_stmt.where(Transaction.date <= _as_date(date_to))
             cond = _date_cursor_cond(Transaction.date, Transaction.id)
             if cond is not None:
                 s_stmt = s_stmt.where(cond)
@@ -3179,7 +3182,7 @@ class ForecastQueries:
                 .outerjoin(Subcategory, Transaction.subcategory_id == Subcategory.id)
                 .outerjoin(Category, Subcategory.category_id == Category.id)
                 .where(
-                    func.strftime("%Y-%m", Transaction.date) == month,
+                    format_date("%Y-%m", Transaction.date) == month,
                     Transaction.amount < 0,
                     *self._user_filter(),
                     or_(
@@ -3204,7 +3207,7 @@ class ForecastQueries:
                 .outerjoin(Subcategory, Transaction.subcategory_id == Subcategory.id)
                 .outerjoin(Category, Subcategory.category_id == Category.id)
                 .where(
-                    func.strftime("%Y-%m", Transaction.date) == month,
+                    format_date("%Y-%m", Transaction.date) == month,
                     Transaction.amount < 0,
                     Transaction.is_recurring == False,  # noqa: E712
                     *self._user_filter(),
@@ -3230,7 +3233,7 @@ class ForecastQueries:
                 .outerjoin(Subcategory, Transaction.subcategory_id == Subcategory.id)
                 .outerjoin(Category, Subcategory.category_id == Category.id)
                 .where(
-                    func.strftime("%Y-%m", Transaction.date) == month,
+                    format_date("%Y-%m", Transaction.date) == month,
                     Transaction.amount < 0,
                     Transaction.is_recurring == True,  # noqa: E712
                     *self._user_filter(),
@@ -3321,7 +3324,7 @@ class ForecastQueries:
                         Subcategory, Transaction.subcategory_id == Subcategory.id
                     )
                     .where(
-                        func.strftime("%Y-%m", Transaction.date) == hist_month,
+                        format_date("%Y-%m", Transaction.date) == hist_month,
                         Transaction.amount > 0,
                         Transaction.is_recurring == False,  # noqa: E712
                         *self._user_filter(),

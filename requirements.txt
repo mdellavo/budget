@@ -4,6 +4,8 @@ uvicorn
 anthropic
 sqlalchemy[asyncio]
 aiosqlite
+asyncpg
+psycopg[binary]
 python-jose[cryptography]
 bcrypt
 google-auth
